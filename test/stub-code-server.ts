@@ -1,0 +1,26 @@
+import { vi } from 'vitest'
+
+type Entry = { language: string; code: string }
+
+/**
+ * Stubs `fetch` with a fake server for client tests: `/api/config` answers `mode`,
+ * and `/api/code` behaves like the real route, holding saved code in `server`.
+ */
+export function stubCodeServer(mode: 'local' | 'vercel', initial: Record<string, Entry> = {}) {
+  const server: Record<string, Entry> = { ...initial }
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === '/api/config') return new Response(JSON.stringify({ mode }))
+    if (url === '/api/code') {
+      if ((init?.method ?? 'GET') === 'PUT') {
+        const { questionId, language, code } = JSON.parse(String(init?.body))
+        server[questionId] = { language, code }
+        return new Response(JSON.stringify({ savedCode: { [questionId]: server[questionId] } }))
+      }
+      return new Response(JSON.stringify({ savedCode: server }))
+    }
+    throw new Error(`unexpected fetch ${url}`)
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  const puts = () => fetchMock.mock.calls.filter(([url, init]) => url === '/api/code' && init?.method === 'PUT')
+  return { fetchMock, server, puts }
+}

@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic'
 import { Play, RotateCcw, Loader2, CheckCircle2, XCircle, Maximize2, Minimize2, Cloud, CloudOff } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useSavedCode } from '@/hooks/use-saved-code'
+import { useLeetPrepMode } from '@/components/mode-provider'
 import { getStarterCode } from '@/lib/starter-code'
 import { cn } from '@/lib/utils'
 
@@ -59,6 +60,21 @@ export function CodeEditor({ questionTitle, problemSlug }: CodeEditorProps) {
     }, 1500)
     return () => { if (saveTimer.current) clearTimeout(saveTimer.current) }
   }, [code, language.id, questionId, saveCode])
+
+  // Local mode: when leaving a question or closing the editor, save edits still inside the debounce.
+  // The ref is updated in an effect, so a cleanup sees the previous question's committed code.
+  const { mode } = useLeetPrepMode()
+  const latest = useRef({ questionId, language: language.id, code, saveCode })
+  useEffect(() => {
+    latest.current = { questionId, language: language.id, code, saveCode }
+  })
+  useEffect(() => {
+    if (mode !== 'local') return
+    return () => {
+      const l = latest.current
+      l.saveCode(l.questionId, l.language, l.code)
+    }
+  }, [mode, questionId])
 
   // Restore saved language+code on question change
   useEffect(() => {

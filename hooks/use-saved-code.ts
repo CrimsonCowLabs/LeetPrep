@@ -7,9 +7,6 @@ import { useLeetPrepMode } from '@/components/mode-provider'
 
 const STORAGE_KEY = 'saved-code-v1'
 
-/** Local mode: how long typing must pause before a question's code is sent to the server. */
-export const SAVE_DEBOUNCE_MS = 1000
-
 interface SavedCodeEntry {
   language: string
   code: string
@@ -25,13 +22,12 @@ async function loadCodeFromServer(): Promise<Record<string, SavedCodeEntry>> {
   return savedCode as Record<string, SavedCodeEntry>
 }
 
-async function saveCodeToServer(questionId: string, entry: SavedCodeEntry, keepalive = false): Promise<void> {
+async function saveCodeToServer(questionId: string, entry: SavedCodeEntry): Promise<void> {
   const res = await fetch('/api/code', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ questionId, ...entry }),
     cache: 'no-store',
-    keepalive,
   })
   if (!res.ok) throw new Error(`/api/code responded ${res.status}`)
 }
@@ -46,10 +42,12 @@ export function useSavedCode() {
   const { user } = useAuth()
   const { mode } = useLeetPrepMode()
 
-  // Local mode bookkeeping: what the server is known to hold, and saves waiting out the debounce.
+  // Local mode bookkeeping. The editor debounces typing; this hook sends each save it gets.
   const serverLoadedRef = useRef(false)
-  const persistedRef = useRef<Record<string, SavedCodeEntry>>({})
-  const pendingRef = useRef(new Map<string, { entry: SavedCodeEntry; timer: ReturnType<typeof setTimeout> }>())
+  // What the server holds once every sent write lands, so unchanged code isn't sent again.
+  const sentRef = useRef<Record<string, SavedCodeEntry>>({})
+  // Questions whose latest write failed; status stays offline until each is saved again.
+  const failedRef = useRef(new Set<string>())
   const writeChainRef = useRef<Promise<void>>(Promise.resolve())
 
   // Load from the server in local mode, otherwise from localStorage
@@ -62,7 +60,7 @@ export function useSavedCode() {
       loadCodeFromServer()
         .then((savedCode) => {
           if (cancelled) return
-          persistedRef.current = { ...savedCode }
+          sentRef.current = { ...savedCode }
           serverLoadedRef.current = true
           setSavedCodeMap(savedCode)
           setSyncStatus('synced')
@@ -148,59 +146,30 @@ export function useSavedCode() {
     syncFromSupabase()
   }, [user, mode])
 
-  // Sends one question's code; writes go out one at a time so they land in order.
-  const sendToServer = useCallback((questionId: string, entry: SavedCodeEntry, keepalive = false) => {
-    setSyncStatus('syncing')
-    writeChainRef.current = writeChainRef.current.then(async () => {
-      try {
-        await saveCodeToServer(questionId, entry, keepalive)
-        persistedRef.current[questionId] = entry
-        if (pendingRef.current.size === 0) setSyncStatus('synced')
-      } catch (e) {
-        // Keep the edit on screen; the next save of this question tries again.
-        console.error('Failed to save code to server', e)
-        setSyncStatus('offline')
-      }
-    })
-  }, [])
-
-  const flushPendingSaves = useCallback((keepalive: boolean) => {
-    for (const [questionId, { entry, timer }] of pendingRef.current) {
-      clearTimeout(timer)
-      pendingRef.current.delete(questionId)
-      sendToServer(questionId, entry, keepalive)
-    }
-  }, [sendToServer])
-
-  // Don't lose the last few keystrokes when the editor closes or the tab goes away.
-  useEffect(() => {
-    if (mode !== 'local') return
-    const onPageHide = () => flushPendingSaves(true)
-    window.addEventListener('pagehide', onPageHide)
-    return () => {
-      window.removeEventListener('pagehide', onPageHide)
-      flushPendingSaves(true)
-    }
-  }, [mode, flushPendingSaves])
-
+  // Local mode: sends one question's code. Writes go out one at a time so they land in order.
   const saveCodeOnServer = useCallback((questionId: string, entry: SavedCodeEntry) => {
     if (!serverLoadedRef.current) return // don't overwrite code we haven't seen
 
     setSavedCodeMap(prev => ({ ...prev, [questionId]: entry }))
+    if (sameEntry(sentRef.current[questionId], entry)) return
+    sentRef.current[questionId] = entry
 
-    const pending = pendingRef.current.get(questionId)
-    if (pending) clearTimeout(pending.timer)
-    pendingRef.current.delete(questionId)
-    if (sameEntry(persistedRef.current[questionId], entry)) return
+    setSyncStatus('syncing')
+    writeChainRef.current = writeChainRef.current.then(async () => {
+      try {
+        await saveCodeToServer(questionId, entry)
+        failedRef.current.delete(questionId)
+      } catch (e) {
+        // Keep the edit on screen, and let the next save of this question try again.
+        console.error('Failed to save code to server', e)
+        failedRef.current.add(questionId)
+        if (sentRef.current[questionId] === entry) delete sentRef.current[questionId]
+      }
+      setSyncStatus(failedRef.current.size === 0 ? 'synced' : 'offline')
+    })
+  }, [])
 
-    const timer = setTimeout(() => {
-      pendingRef.current.delete(questionId)
-      sendToServer(questionId, entry)
-    }, SAVE_DEBOUNCE_MS)
-    pendingRef.current.set(questionId, { entry, timer })
-  }, [sendToServer])
-
-  const saveCode = useCallback((questionId: string, language: string, code: string) => {
+  const saveCode =useCallback((questionId: string, language: string, code: string) => {
     if (mode === null) return // not loaded yet: the editor only has its template, and we don't know where to save
     if (mode === 'local') return saveCodeOnServer(questionId, { language, code })
 

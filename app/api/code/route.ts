@@ -30,20 +30,20 @@ const savedCodeResponse = (savedCode: Record<string, SavedCode>) =>
  * or only the one named by the `questionId` query parameter (empty if it has none).
  */
 export async function GET(request: Request) {
-  const code = resolveCode()
-  if (!code) return notAvailable()
+  const target = resolveCode()
+  if (!target) return notAvailable()
 
   const questionId = new URL(request.url).searchParams.get('questionId')
-  if (questionId === null) return savedCodeResponse(await code.store.getAllSavedCode(code.userId))
+  if (questionId === null) return savedCodeResponse(await target.store.getAllSavedCode(target.userId))
 
-  const saved = await code.store.getSavedCode(code.userId, questionId)
+  const saved = await target.store.getSavedCode(target.userId, questionId)
   return savedCodeResponse(saved ? { [questionId]: saved } : {})
 }
 
 /** Body `{ questionId: string, language: string, code: string }` saves one question's code; responds with that entry. */
 export async function PUT(request: Request) {
-  const code = resolveCode()
-  if (!code) return notAvailable()
+  const target = resolveCode()
+  if (!target) return notAvailable()
 
   let body: unknown
   try {
@@ -51,7 +51,7 @@ export async function PUT(request: Request) {
   } catch {
     return errorResponse(400, 'Body must be JSON.')
   }
-  const { questionId, language, code: text } = (body ?? {}) as {
+  const { questionId, language, code } = (body ?? {}) as {
     questionId?: unknown
     language?: unknown
     code?: unknown
@@ -61,15 +61,15 @@ export async function PUT(request: Request) {
     questionId === '' ||
     typeof language !== 'string' ||
     language === '' ||
-    typeof text !== 'string'
+    typeof code !== 'string'
   ) {
     return errorResponse(400, 'Expected { questionId: non-empty string, language: non-empty string, code: string }.')
   }
-  if (text.length > MAX_CODE_LENGTH) {
+  if (code.length > MAX_CODE_LENGTH) {
     return errorResponse(413, `Code must be at most ${MAX_CODE_LENGTH} characters.`)
   }
 
-  const saved = { language, code: text }
-  await code.store.saveCode(code.userId, questionId, saved)
+  const saved = { language, code }
+  await target.store.saveCode(target.userId, questionId, saved)
   return savedCodeResponse({ [questionId]: saved })
 }
