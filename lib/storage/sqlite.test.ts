@@ -3,7 +3,13 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MIGRATIONS } from './migrations'
-import { openSqliteDatabase, SqliteBrowserImportStore, SqliteCodeStore, SqliteProgressStore } from './sqlite'
+import {
+  openSqliteDatabase,
+  SqliteBrowserImportStore,
+  SqliteCodeStore,
+  SqliteProblemCache,
+  SqliteProgressStore,
+} from './sqlite'
 
 let dir: string
 let dbPath: string
@@ -210,5 +216,48 @@ describe('SqliteBrowserImportStore', () => {
     const { imports, progress } = stores()
     expect(await imports.importOnce('u1', browserData)).toBe(false)
     expect(await progress.getCompleted('u1')).toEqual([])
+  })
+})
+
+describe('SqliteProblemCache', () => {
+  const question = {
+    title: 'Two Sum',
+    titleSlug: 'two-sum',
+    content: '<p>x</p>',
+    topicTags: [{ name: 'Array', slug: 'array' }],
+  }
+
+  it('returns null for a slug that was never stored', async () => {
+    const db = openSqliteDatabase(dbPath)
+    expect(await new SqliteProblemCache(db).get('two-sum')).toBeNull()
+    db.close()
+  })
+
+  it('round-trips a stored problem, keeping each slug separate', async () => {
+    const db = openSqliteDatabase(dbPath)
+    const cache = new SqliteProblemCache(db)
+    await cache.set('two-sum', question)
+    expect(await cache.get('two-sum')).toEqual(question)
+    expect(await cache.get('valid-anagram')).toBeNull()
+    db.close()
+  })
+
+  it('replaces an earlier entry for the same slug', async () => {
+    const db = openSqliteDatabase(dbPath)
+    const cache = new SqliteProblemCache(db)
+    await cache.set('two-sum', question)
+    await cache.set('two-sum', { ...question, title: 'Two Sum II' })
+    expect(await cache.get('two-sum')).toEqual({ ...question, title: 'Two Sum II' })
+    db.close()
+  })
+
+  it('keeps entries across reopening the database', async () => {
+    const first = openSqliteDatabase(dbPath)
+    await new SqliteProblemCache(first).set('two-sum', question)
+    first.close()
+
+    const db = openSqliteDatabase(dbPath)
+    expect(await new SqliteProblemCache(db).get('two-sum')).toEqual(question)
+    db.close()
   })
 })

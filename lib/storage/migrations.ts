@@ -46,4 +46,15 @@ export const MIGRATIONS: readonly Migration[] = [
       );
     `,
   },
+  {
+    // LeetCode problem descriptions, shared by all users: the raw upstream `question` as JSON.
+    id: '0004_problem_cache',
+    sql: `
+      CREATE TABLE problem_cache (
+        slug       TEXT PRIMARY KEY,
+        question   TEXT NOT NULL,
+        fetched_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+    `,
+  },
 ]

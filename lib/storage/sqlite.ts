@@ -4,6 +4,7 @@ import Database from 'better-sqlite3'
 import { MIGRATIONS, type Migration } from './migrations'
 import type { BrowserData, BrowserImportStore } from './browser-import-store'
 import type { CodeStore, SavedCode } from './code-store'
+import type { ProblemCache } from './problem-cache'
 import type { ProgressStore } from './progress-store'
 
 export type SqliteDatabase = Database.Database
@@ -145,5 +146,29 @@ export class SqliteBrowserImportStore implements BrowserImportStore {
     // IMMEDIATE takes the write lock before the checks, so concurrent imports (even from
     // other processes on the same file) can't both see an empty server.
     return this.runImport.immediate(userId, data)
+  }
+}
+
+export class SqliteProblemCache implements ProblemCache {
+  private readonly selectOne
+  private readonly upsert
+
+  constructor(db: SqliteDatabase) {
+    this.selectOne = db.prepare<[string], string>('SELECT question FROM problem_cache WHERE slug = ?').pluck()
+    this.upsert = db.prepare<[string, string]>(`
+      INSERT INTO problem_cache (slug, question) VALUES (?, ?)
+      ON CONFLICT (slug) DO UPDATE SET
+        question   = excluded.question,
+        fetched_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    `)
+  }
+
+  async get(slug: string): Promise<unknown | null> {
+    const json = this.selectOne.get(slug)
+    return json === undefined ? null : JSON.parse(json)
+  }
+
+  async set(slug: string, question: unknown): Promise<void> {
+    this.upsert.run(slug, JSON.stringify(question))
   }
 }

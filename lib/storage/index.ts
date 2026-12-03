@@ -4,17 +4,20 @@ import {
   openSqliteDatabase,
   SqliteBrowserImportStore,
   SqliteCodeStore,
+  SqliteProblemCache,
   SqliteProgressStore,
   type SqliteDatabase,
 } from './sqlite'
 import type { BrowserImportStore } from './browser-import-store'
 import type { CodeStore } from './code-store'
+import type { ProblemCache } from './problem-cache'
 import type { ProgressStore } from './progress-store'
 import { createSupabaseServiceClient, getSupabaseConfig, SupabaseCodeStore, SupabaseProgressStore } from './supabase'
 
 export { LOCAL_USER_ID, type ProgressStore } from './progress-store'
 export { MAX_CODE_LENGTH, type CodeStore, type SavedCode } from './code-store'
 export type { BrowserData, BrowserImportStore } from './browser-import-store'
+export type { ProblemCache } from './problem-cache'
 
 /** Where the SQLite database lives unless `LEETPREP_DB_PATH` says otherwise. */
 export const DEFAULT_DB_PATH = path.join('data', 'leetprep.db')
@@ -30,6 +33,7 @@ interface ServerStorage {
   progress: ProgressStore
   code: CodeStore
   browserImport: BrowserImportStore
+  problemCache: ProblemCache
 }
 
 // Kept on globalThis so dev-mode hot reloads reuse one connection instead of leaking them.
@@ -48,6 +52,7 @@ function getServerStorage(): ServerStorage {
     progress: new SqliteProgressStore(db),
     code: new SqliteCodeStore(db),
     browserImport: new SqliteBrowserImportStore(db),
+    problemCache: new SqliteProblemCache(db),
   }
   globalForStorage.__leetprepStorage = storage
   return storage
@@ -107,6 +112,14 @@ export function getCodeStore(): CodeStore {
 /** The one-time `localStorage` import for local mode, writing to the same SQLite database. */
 export function getBrowserImportStore(): BrowserImportStore {
   return getServerStorage().browserImport
+}
+
+/**
+ * The shared LeetCode problem cache: SQLite in local mode; `null` in vercel mode,
+ * which has no writable disk to keep one on and fetches from LeetCode each time.
+ */
+export function getProblemCache(): ProblemCache | null {
+  return getLeetPrepMode() === 'local' ? getServerStorage().problemCache : null
 }
 
 /** Closes the database connection and drops the Supabase client; the next access reopens them. */
