@@ -163,9 +163,9 @@ NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=your_project.firebasestorage.app
 NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=your_sender_id
 NEXT_PUBLIC_FIREBASE_APP_ID=your_app_id
 
-# Supabase (progress sync)
-NEXT_PUBLIC_SUPABASE_URL=https://your_project.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your_anon_key
+# Supabase (progress sync; server-side only, never NEXT_PUBLIC_)
+SUPABASE_URL=https://your_project.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=your_service_role_key
 
 # Site URL (for SEO)
 NEXT_PUBLIC_SITE_URL=https://hopefuel.vercel.app
@@ -201,13 +201,14 @@ Enable **Google Sign-In** on your LeetCode practice platform:
 ## Supabase Progress Sync Setup
 
 1. Create a project at [supabase.com](https://supabase.com)
-2. Go to **Project Settings** → **API** — copy URL and anon key
+2. Go to **Project Settings** → **API** — copy the URL and the **service_role** key into `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (server-side env vars; never `NEXT_PUBLIC_`)
 3. Open **SQL Editor** and run the schema from `supabase/schema.sql`
-4. Since auth is handled by Firebase (not Supabase), disable RLS on `user_progress`:
+   - Upgrading a project set up from an older schema? Run `supabase/migrations/20261203000000_server_side_access.sql` instead, before deploying.
 
-```sql
-alter table public.user_progress disable row level security;
-```
+The browser never talks to Supabase. It sends the signed-in user's Firebase ID token to
+`/api/progress` and `/api/code`; the server verifies it against Google's public keys,
+takes the user ID from the token and reads/writes Supabase with the service-role key.
+The schema grants nothing to `anon`/`authenticated` and keeps RLS enabled with no policies.
 
 ---
 

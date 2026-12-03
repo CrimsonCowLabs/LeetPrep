@@ -3,11 +3,11 @@ import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('@/lib/supabase', () => ({ supabase: null, isSupabaseConfigured: false }))
-vi.mock('@/components/auth-provider', () => ({ useAuth: () => ({ user: null }) }))
+const auth = vi.hoisted(() => ({ user: null as { uid: string; getIdToken: () => Promise<string> } | null }))
+vi.mock('@/components/auth-provider', () => ({ useAuth: () => ({ user: auth.user }) }))
 
 import { ModeProvider } from '@/components/mode-provider'
-import { stubCodeServer } from '@/test/stub-code-server'
+import { STUB_ID_TOKEN, stubCodeServer } from '@/test/stub-code-server'
 import { useSavedCode } from './use-saved-code'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -35,6 +35,7 @@ async function renderApp() {
 }
 
 beforeEach(() => {
+  auth.user = null
   localStorage.clear()
   container = document.createElement('div')
   root = createRoot(container)
@@ -152,5 +153,60 @@ describe('useSavedCode in vercel mode', () => {
     })
 
     expect(fetchMock).not.toHaveBeenCalledWith('/api/code', expect.anything())
+  })
+})
+
+describe('useSavedCode in vercel mode, signed in', () => {
+  beforeEach(() => {
+    auth.user = { uid: 'alice', getIdToken: async () => STUB_ID_TOKEN }
+  })
+
+  it("merges this browser's code into the account through /api/code, local edits winning", async () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        'two-sum': { language: 'python', code: 'newer' },
+        broken: { code: 42 },
+      }),
+    )
+    const { server, puts } = stubCodeServer('vercel', {
+      'two-sum': { language: 'python', code: 'older' },
+      'lru-cache': { language: 'go', code: 'package main' },
+    })
+    await renderApp()
+
+    expect(ctx.syncStatus).toBe('synced')
+    expect(ctx.getSavedCode('two-sum')).toEqual({ language: 'python', code: 'newer' })
+    expect(ctx.getSavedCode('lru-cache')).toEqual({ language: 'go', code: 'package main' })
+    expect(server['two-sum']).toEqual({ language: 'python', code: 'newer' })
+    expect(server.broken).toBeUndefined()
+    expect(puts()).toHaveLength(1)
+    for (const [, init] of puts()) {
+      expect(String(init?.body)).not.toContain('alice') // the server takes the user from the token
+    }
+  })
+
+  it('saves each edit to the account and to localStorage', async () => {
+    const { server, puts } = stubCodeServer('vercel')
+    await renderApp()
+
+    await act(async () => ctx.saveCode('two-sum', 'go', 'package main'))
+    expect(server['two-sum']).toEqual({ language: 'go', code: 'package main' })
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toEqual({ 'two-sum': { language: 'go', code: 'package main' } })
+    expect(ctx.syncStatus).toBe('synced')
+
+    await act(async () => ctx.saveCode('two-sum', 'go', 'package main'))
+    expect(puts()).toHaveLength(1) // unchanged code isn't sent again
+  })
+
+  it('reports offline and keeps code in this browser when the account rejects the token', async () => {
+    auth.user = { uid: 'alice', getIdToken: async () => 'expired-token' }
+    const { puts } = stubCodeServer('vercel', { 'two-sum': { language: 'go', code: 'account' } })
+    await renderApp()
+
+    expect(ctx.syncStatus).toBe('offline')
+    await act(async () => ctx.saveCode('two-sum', 'python', 'local edit'))
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toEqual({ 'two-sum': { language: 'python', code: 'local edit' } })
+    expect(puts()).toHaveLength(0)
   })
 })

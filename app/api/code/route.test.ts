@@ -3,29 +3,37 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { closeServerStorage, MAX_CODE_LENGTH } from '@/lib/storage'
+import { setUpVercelMode } from '@/test/vercel-mode'
 import { GET, PUT } from './route'
+
+vi.mock('@/lib/auth/firebase-token', async (importOriginal) =>
+  (await import('@/test/vercel-mode')).withTestKeySet(await importOriginal()),
+)
+vi.mock('@/lib/storage/supabase', async (importOriginal) =>
+  (await import('@/test/vercel-mode')).withFakeSupabase(await importOriginal()),
+)
 
 let dir: string
 let dbPath: string
 
-function put(body: unknown) {
+function put(body: unknown, headers: Record<string, string> = {}) {
   return PUT(
     new Request('http://localhost/api/code', {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...headers },
       body: typeof body === 'string' ? body : JSON.stringify(body),
     }),
   )
 }
 
-function get(questionId?: string) {
+function get(questionId?: string, headers: Record<string, string> = {}) {
   const url = new URL('http://localhost/api/code')
   if (questionId !== undefined) url.searchParams.set('questionId', questionId)
-  return GET(new Request(url))
+  return GET(new Request(url, { headers }))
 }
 
-async function savedCode(questionId?: string) {
-  const res = await get(questionId)
+async function savedCode(questionId?: string, headers: Record<string, string> = {}) {
+  const res = await get(questionId, headers)
   expect(res.status).toBe(200)
   return (await res.json()).savedCode
 }
@@ -106,13 +114,62 @@ describe('/api/code in local mode', () => {
 })
 
 describe('/api/code in vercel mode', () => {
-  beforeEach(() => {
-    vi.stubEnv('LEETPREP_MODE', undefined)
+  let vercel: Awaited<ReturnType<typeof setUpVercelMode>>
+
+  beforeEach(async () => {
+    vercel = await setUpVercelMode()
   })
 
-  it('is not available and never touches the database', async () => {
-    expect((await get()).status).toBe(404)
-    expect((await put({ questionId: 'two-sum', language: 'python', code: 'x' })).status).toBe(404)
+  it('serves the signed-in user from Supabase and never touches the SQLite database', async () => {
+    const alice = await vercel.authFor('alice')
+    const res = await put({ questionId: 'two-sum', language: 'python', code: 'print(1)' }, alice)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ savedCode: { 'two-sum': { language: 'python', code: 'print(1)' } } })
+    await put({ questionId: 'lru-cache', language: 'go', code: 'package main' }, alice)
+
+    expect(await savedCode(undefined, alice)).toEqual({
+      'two-sum': { language: 'python', code: 'print(1)' },
+      'lru-cache': { language: 'go', code: 'package main' },
+    })
+    expect(await savedCode('two-sum', alice)).toEqual({ 'two-sum': { language: 'python', code: 'print(1)' } })
     expect(fs.existsSync(dbPath)).toBe(false)
+  })
+
+  it('rejects requests without a valid token with 401', async () => {
+    expect((await get()).status).toBe(401)
+    expect((await put({ questionId: 'two-sum', language: 'python', code: 'x' })).status).toBe(401)
+    expect((await get(undefined, { Authorization: 'Bearer not-a-jwt' })).status).toBe(401)
+    expect(vercel.rows.size).toBe(0)
+  })
+
+  it('rejects an expired token with 401', async () => {
+    const now = Math.floor(Date.now() / 1000)
+    const expired = { Authorization: `Bearer ${await vercel.sign('alice', { iat: now - 7200, exp: now - 3600 })}` }
+    expect((await get(undefined, expired)).status).toBe(401)
+    expect((await put({ questionId: 'two-sum', language: 'python', code: 'x' }, expired)).status).toBe(401)
+    expect(vercel.rows.size).toBe(0)
+  })
+
+  it("takes the user from the token: a user id in the body or query cannot read or write another user's code", async () => {
+    vercel.rows.set('alice', { completed_questions: [], saved_code: { 'two-sum': { language: 'go', code: 'secret' } } })
+    const mallory = await vercel.authFor('mallory')
+
+    const res = await put(
+      { questionId: 'two-sum', language: 'python', code: 'overwrite', userId: 'alice', user_id: 'alice' },
+      mallory,
+    )
+    expect(res.status).toBe(200)
+    const url = new URL('http://localhost/api/code?userId=alice&user_id=alice')
+    const read = await GET(new Request(url, { headers: mallory }))
+    expect((await read.json()).savedCode).toEqual({ 'two-sum': { language: 'python', code: 'overwrite' } })
+
+    expect(await savedCode(undefined, await vercel.authFor('alice'))).toEqual({
+      'two-sum': { language: 'go', code: 'secret' },
+    })
+  })
+
+  it('answers 503 when Supabase is not configured', async () => {
+    vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', '')
+    expect((await get(undefined, await vercel.authFor('alice'))).status).toBe(503)
   })
 })

@@ -3,7 +3,6 @@ import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('@/lib/supabase', () => ({ supabase: null, isSupabaseConfigured: false }))
 vi.mock('@/components/auth-provider', () => ({ useAuth: () => ({ user: null }) }))
 
 // Monaco doesn't run in jsdom: stand in a stub whose props the test drives.

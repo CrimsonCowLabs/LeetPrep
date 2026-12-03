@@ -11,7 +11,7 @@ export const MAX_CODE_LENGTH = 200_000
  * Server-side storage for the code a user has written, one entry per question.
  *
  * Like `ProgressStore`, this is the storage seam: route handlers depend only on
- * this interface, so another backend (e.g. Supabase) can implement it later.
+ * this interface: SQLite implements it in local mode, Supabase in vercel mode.
  */
 export interface CodeStore {
   /** Every question's saved code for the user, keyed by question ID. */

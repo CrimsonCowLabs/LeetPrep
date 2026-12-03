@@ -4,8 +4,8 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('canvas-confetti', () => ({ default: vi.fn() }))
-vi.mock('@/lib/supabase', () => ({ supabase: null, isSupabaseConfigured: false }))
-vi.mock('@/components/auth-provider', () => ({ useAuth: () => ({ user: null }) }))
+const auth = vi.hoisted(() => ({ user: null as { uid: string; getIdToken: () => Promise<string> } | null }))
+vi.mock('@/components/auth-provider', () => ({ useAuth: () => ({ user: auth.user }) }))
 
 import { ModeProvider } from '@/components/mode-provider'
 import { CompletionProvider, useCompletion } from './use-completion'
@@ -24,10 +24,19 @@ function Probe() {
 let container: HTMLDivElement
 let root: Root
 
-/** A fake server: `/api/config` answers `mode`, `/api/progress` behaves like the real route. */
+const ALICE_TOKEN = 'alice-id-token'
+
+/**
+ * A fake server: `/api/config` answers `mode`, `/api/progress` behaves like the real
+ * route (in vercel mode, only for requests carrying Alice's ID token).
+ */
 function stubServer(mode: 'local' | 'vercel', initial: string[] = []) {
   const server = new Set(initial)
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    const authorization = (init?.headers as Record<string, string> | undefined)?.Authorization
+    if (url === '/api/progress' && mode === 'vercel' && authorization !== `Bearer ${ALICE_TOKEN}`) {
+      return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 })
+    }
     if (url === '/api/config') return new Response(JSON.stringify({ mode }))
     // The one-time localStorage import is covered in lib/browser-import.test.tsx; here it always declines.
     if (url === '/api/import') return new Response(JSON.stringify({ imported: false }))
@@ -61,6 +70,7 @@ async function renderApp() {
 }
 
 beforeEach(() => {
+  auth.user = null
   localStorage.clear()
   container = document.createElement('div')
   root = createRoot(container)
@@ -160,5 +170,71 @@ describe('CompletionProvider in vercel mode', () => {
     expect(localStorage.getItem(STORAGE_KEY)).toBeNull()
 
     expect(fetchMock).not.toHaveBeenCalledWith('/api/progress', expect.anything())
+  })
+})
+
+describe('CompletionProvider in vercel mode, signed in', () => {
+  beforeEach(() => {
+    auth.user = { uid: 'alice', getIdToken: async () => ALICE_TOKEN }
+  })
+
+  const progressCalls = (fetchMock: ReturnType<typeof stubServer>['fetchMock']) =>
+    fetchMock.mock.calls.filter(([url]) => url === '/api/progress')
+
+  it("merges this browser's progress into the account through /api/progress with the ID token", async () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(['from-browser', 'two-sum']))
+    const { fetchMock, server } = stubServer('vercel', ['two-sum', 'from-account'])
+    await renderApp()
+
+    expect(ctx.syncStatus).toBe('synced')
+    expect(ctx.isCompleted('from-browser')).toBe(true)
+    expect(ctx.isCompleted('from-account')).toBe(true)
+    expect([...server].sort()).toEqual(['from-account', 'from-browser', 'two-sum'])
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!).sort()).toEqual(['from-account', 'from-browser', 'two-sum'])
+
+    const calls = progressCalls(fetchMock)
+    expect(calls.length).toBeGreaterThan(0)
+    for (const [, init] of calls) {
+      expect((init?.headers as Record<string, string>).Authorization).toBe(`Bearer ${ALICE_TOKEN}`)
+      // The server takes the user from the token; the browser never names one.
+      expect(String(init?.body ?? '')).not.toContain('alice')
+    }
+  })
+
+  it('saves toggles and resets to the account and to localStorage', async () => {
+    const { fetchMock, server } = stubServer('vercel')
+    await renderApp()
+
+    await act(async () => ctx.toggleCompletion('two-sum'))
+    expect([...server]).toEqual(['two-sum'])
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toEqual(['two-sum'])
+    expect(ctx.syncStatus).toBe('synced')
+
+    await act(async () => ctx.resetProgress())
+    expect(server.size).toBe(0)
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull()
+    expect(fetchMock).toHaveBeenCalledWith('/api/progress', expect.objectContaining({ method: 'DELETE' }))
+  })
+
+  it('keeps the change in this browser and reports offline when the server rejects it', async () => {
+    const { fetchMock } = stubServer('vercel')
+    await renderApp()
+    fetchMock.mockImplementationOnce(async () => new Response('boom', { status: 500 }))
+
+    await act(async () => ctx.toggleCompletion('two-sum'))
+    expect(ctx.isCompleted('two-sum')).toBe(true)
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toEqual(['two-sum'])
+    expect(ctx.syncStatus).toBe('offline')
+  })
+
+  it('reports offline and keeps local progress when the account cannot be loaded', async () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(['from-browser']))
+    auth.user = { uid: 'alice', getIdToken: async () => 'expired-token' }
+    stubServer('vercel', ['from-account'])
+    await renderApp()
+
+    expect(ctx.syncStatus).toBe('offline')
+    expect(ctx.isCompleted('from-browser')).toBe(true)
+    expect(ctx.isCompleted('from-account')).toBe(false)
   })
 })

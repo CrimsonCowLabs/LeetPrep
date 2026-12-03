@@ -9,6 +9,8 @@ import {
 import type { BrowserImportStore } from './browser-import-store'
 import type { CodeStore } from './code-store'
 import type { ProgressStore } from './progress-store'
+import { createSupabaseServiceClient, getSupabaseConfig, SupabaseCodeStore, SupabaseProgressStore } from './supabase'
+import { getLeetPrepMode } from '@/lib/mode'
 
 export { LOCAL_USER_ID, type ProgressStore } from './progress-store'
 export { MAX_CODE_LENGTH, type CodeStore, type SavedCode } from './code-store'
@@ -59,14 +61,47 @@ export function initServerStorage(): string {
   return getServerStorage().dbPath
 }
 
-/** The progress store for local mode, backed by SQLite at `LEETPREP_DB_PATH`. */
-export function getProgressStore(): ProgressStore {
-  return getServerStorage().progress
+/** Thrown when vercel mode has no Supabase URL or service-role key to store data with. */
+export class StorageNotConfiguredError extends Error {
+  constructor() {
+    super('Supabase is not configured: set SUPABASE_URL (or NEXT_PUBLIC_SUPABASE_URL) and SUPABASE_SERVICE_ROLE_KEY.')
+    this.name = 'StorageNotConfiguredError'
+  }
 }
 
-/** The saved-code store for local mode, backed by the same SQLite database. */
+interface CloudStorage {
+  configKey: string
+  progress: ProgressStore
+  code: CodeStore
+}
+
+const globalForCloud = globalThis as typeof globalThis & { __leetprepCloudStorage?: CloudStorage }
+
+/** Vercel mode: Supabase-backed stores, reached with the server-only service-role key. */
+function getCloudStorage(): CloudStorage {
+  const config = getSupabaseConfig()
+  if (!config) throw new StorageNotConfiguredError()
+  const configKey = `${config.url}\n${config.serviceRoleKey}`
+  const current = globalForCloud.__leetprepCloudStorage
+  if (current?.configKey === configKey) return current
+
+  const client = createSupabaseServiceClient(config)
+  const storage = { configKey, progress: new SupabaseProgressStore(client), code: new SupabaseCodeStore(client) }
+  globalForCloud.__leetprepCloudStorage = storage
+  return storage
+}
+
+/**
+ * The progress store for this process's mode: SQLite at `LEETPREP_DB_PATH` in local
+ * mode, Supabase in vercel mode (throws `StorageNotConfiguredError` if it isn't set up).
+ */
+export function getProgressStore(): ProgressStore {
+  return getLeetPrepMode() === 'local' ? getServerStorage().progress : getCloudStorage().progress
+}
+
+/** The saved-code store for this process's mode, backed like `getProgressStore()`. */
 export function getCodeStore(): CodeStore {
-  return getServerStorage().code
+  return getLeetPrepMode() === 'local' ? getServerStorage().code : getCloudStorage().code
 }
 
 /** The one-time `localStorage` import for local mode, writing to the same SQLite database. */
@@ -74,8 +109,9 @@ export function getBrowserImportStore(): BrowserImportStore {
   return getServerStorage().browserImport
 }
 
-/** Closes the database connection; the next access reopens it. */
+/** Closes the database connection and drops the Supabase client; the next access reopens them. */
 export function closeServerStorage() {
   globalForStorage.__leetprepStorage?.db.close()
   globalForStorage.__leetprepStorage = undefined
+  globalForCloud.__leetprepCloudStorage = undefined
 }

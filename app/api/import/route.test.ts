@@ -20,7 +20,7 @@ function post(body: unknown) {
 }
 
 async function serverData() {
-  const completed = (await (await getProgress()).json()).completed
+  const completed = (await (await getProgress(new Request('http://localhost/api/progress'))).json()).completed
   const savedCode = (await (await getCode(new Request('http://localhost/api/code'))).json()).savedCode
   return { completed, savedCode }
 }

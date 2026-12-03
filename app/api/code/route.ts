@@ -1,26 +1,31 @@
 import { NextResponse } from 'next/server'
-import { getLeetPrepMode } from '@/lib/mode'
-import { getCodeStore, LOCAL_USER_ID, MAX_CODE_LENGTH, type CodeStore, type SavedCode } from '@/lib/storage'
+import { authenticateRequest } from '@/lib/auth/request-user'
+import { getCodeStore, MAX_CODE_LENGTH, StorageNotConfiguredError, type CodeStore, type SavedCode } from '@/lib/storage'
 
-// Reads mode and DB path per request, and uses the native SQLite module.
+// Reads mode, DB path and auth per request, and uses the native SQLite module (local mode).
 export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
 
 const NO_STORE = { 'Cache-Control': 'no-store' }
 
-/**
- * The store and user this request acts on, or `null` when the code API is not
- * available. Only local mode (single implicit user, SQLite) is served today;
- * vercel mode keeps saving code from the browser.
- */
-function resolveCode(): { store: CodeStore; userId: string } | null {
-  if (getLeetPrepMode() !== 'local') return null
-  return { store: getCodeStore(), userId: LOCAL_USER_ID }
-}
-
 const errorResponse = (status: number, error: string) => NextResponse.json({ error }, { status, headers: NO_STORE })
 
-const notAvailable = () => errorResponse(404, 'The code API is only available in local mode.')
+/**
+ * The store and user this request acts on, or the error response to send.
+ * Local mode: the single implicit user, in SQLite. Vercel mode: the user whose
+ * Firebase ID token the request carries (never one named in the body), in Supabase.
+ */
+async function resolveCode(request: Request): Promise<{ store: CodeStore; userId: string } | Response> {
+  const user = await authenticateRequest(request)
+  if ('error' in user) return errorResponse(user.status, user.error)
+  try {
+    return { store: getCodeStore(), userId: user.userId }
+  } catch (error) {
+    if (!(error instanceof StorageNotConfiguredError)) throw error
+    console.error(error.message)
+    return errorResponse(503, 'Code storage is not configured on the server.')
+  }
+}
 
 const savedCodeResponse = (savedCode: Record<string, SavedCode>) =>
   NextResponse.json({ savedCode }, { headers: NO_STORE })
@@ -30,8 +35,8 @@ const savedCodeResponse = (savedCode: Record<string, SavedCode>) =>
  * or only the one named by the `questionId` query parameter (empty if it has none).
  */
 export async function GET(request: Request) {
-  const target = resolveCode()
-  if (!target) return notAvailable()
+  const target = await resolveCode(request)
+  if (target instanceof Response) return target
 
   const questionId = new URL(request.url).searchParams.get('questionId')
   if (questionId === null) return savedCodeResponse(await target.store.getAllSavedCode(target.userId))
@@ -42,8 +47,8 @@ export async function GET(request: Request) {
 
 /** Body `{ questionId: string, language: string, code: string }` saves one question's code; responds with that entry. */
 export async function PUT(request: Request) {
-  const target = resolveCode()
-  if (!target) return notAvailable()
+  const target = await resolveCode(request)
+  if (target instanceof Response) return target
 
   let body: unknown
   try {

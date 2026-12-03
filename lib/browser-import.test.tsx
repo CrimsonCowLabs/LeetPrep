@@ -4,7 +4,6 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('canvas-confetti', () => ({ default: vi.fn() }))
-vi.mock('@/lib/supabase', () => ({ supabase: null, isSupabaseConfigured: false }))
 vi.mock('@/components/auth-provider', () => ({ useAuth: () => ({ user: null }) }))
 
 import { ModeProvider } from '@/components/mode-provider'

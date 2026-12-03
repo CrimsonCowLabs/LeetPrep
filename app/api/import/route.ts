@@ -12,7 +12,7 @@ const NO_STORE = { 'Cache-Control': 'no-store' }
 /**
  * The store and user this request acts on, or `null` when the import API is not
  * available. Only local mode (single implicit user, SQLite) is served; vercel
- * mode keeps its own localStorage/Supabase sync.
+ * mode syncs through /api/progress and /api/code for signed-in users instead.
  */
 function resolveImport(): { store: BrowserImportStore; userId: string } | null {
   if (getLeetPrepMode() !== 'local') return null

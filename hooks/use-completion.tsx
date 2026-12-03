@@ -1,8 +1,9 @@
 'use client'
 
 import React, { useState, useEffect, useCallback, useRef, createContext, useContext, ReactNode } from 'react'
-import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { useAuth } from '@/components/auth-provider'
+import { apiAuthHeaders, type ApiUser } from '@/lib/api-auth'
+import { readBrowserData } from '@/lib/browser-import'
 import { useLeetPrepMode } from '@/components/mode-provider'
 
 const STORAGE_KEY = 'completed-questions-v1'
@@ -25,13 +26,24 @@ const CompletionContext = createContext<CompletionContextType>({
   resetProgress: () => {},
 })
 
-// Local mode: the server (SQLite behind /api/progress) is the source of truth.
-async function progressRequest(init?: RequestInit): Promise<string[]> {
-  const res = await fetch('/api/progress', { cache: 'no-store', ...init })
+/**
+ * Calls /api/progress. Local mode: the server (SQLite) is the source of truth and
+ * `user` is null. Vercel mode: only for a signed-in `user`, whose ID token goes along.
+ */
+async function progressRequest(user: ApiUser | null, init: RequestInit = {}): Promise<string[]> {
+  const headers = { ...(init.headers as Record<string, string> | undefined), ...(await apiAuthHeaders(user)) }
+  const res = await fetch('/api/progress', { cache: 'no-store', ...init, headers })
   if (!res.ok) throw new Error(`/api/progress responded ${res.status}`)
   const { completed } = await res.json()
   return completed as string[]
 }
+
+const putCompletion = (user: ApiUser | null, questionId: string, completed: boolean) =>
+  progressRequest(user, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ questionId, completed }),
+  })
 
 // Confetti celebration effect
 const triggerConfetti = async () => {
@@ -82,7 +94,7 @@ export function CompletionProvider({ children }: { children: ReactNode }) {
     if (mode === 'local') {
       let cancelled = false
       setSyncStatus('syncing')
-      progressRequest()
+      progressRequest(null)
         .then((questions) => {
           if (cancelled) return
           setCompleted(new Set(questions))
@@ -113,7 +125,13 @@ export function CompletionProvider({ children }: { children: ReactNode }) {
     }
   }, [mode])
 
-  // Sync with Supabase when user logs in
+  // Latest completed set, so quick successive toggles don't read a stale render's state.
+  const completedRef = useRef(completed)
+  completedRef.current = completed
+  // Vercel mode: writes for the signed-in user go out one at a time so they land in order.
+  const writeChainRef = useRef<Promise<void>>(Promise.resolve())
+
+  // Vercel mode: when a user signs in, merge this browser's progress with their account's.
   useEffect(() => {
     // Wait for /api/config so this runs once; local mode has no login (progress lives on the server).
     if (mode === null || mode === 'local') return
@@ -123,91 +141,64 @@ export function CompletionProvider({ children }: { children: ReactNode }) {
       return
     }
 
-    const syncFromSupabase = async () => {
+    let cancelled = false
+    const syncWithAccount = async () => {
       setSyncStatus('syncing')
-      
-      if (!supabase || !isSupabaseConfigured) {
-        setSyncStatus('local')
-        return
-      }
-
-      const { data, error } = await supabase
-        .from('user_progress')
-        .select('completed_questions')
-        .eq('user_id', user.uid)
-        .single()
-
-      if (error && error.code !== 'PGRST116') {
-        console.error('Supabase fetch error:', error)
-        setSyncStatus('offline')
-        return
-      }
-
-        const cloudQuestions = (data?.completed_questions || []) as string[]
-        const cloudSet = new Set(cloudQuestions)
-
-      // Get local data
-      const localStored = localStorage.getItem(STORAGE_KEY)
-      let localSet = new Set<string>()
-      if (localStored) {
-        try {
-          localSet = new Set(JSON.parse(localStored))
-        } catch (e) {
-          console.error('Failed to parse local storage', e)
+      try {
+        const cloud = new Set(await progressRequest(user))
+        const local = readBrowserData()?.completed ?? []
+        // Questions completed in this browser before signing in are added to the account.
+        for (const questionId of local) {
+          if (!cloud.has(questionId)) await putCompletion(user, questionId, true)
         }
-      }
+        if (cancelled) return
 
-      // Merge local and cloud
-      const merged = new Set<string>([...cloudSet, ...localSet])
-      
-      // If local has extras, push to cloud
-      if (localSet.size > cloudSet.size) {
-        await supabase
-          .from('user_progress')
-          .upsert({ 
-            user_id: user.uid, 
-            completed_questions: Array.from(merged) 
-          }, { onConflict: 'user_id' })
+        const merged = new Set<string>([...cloud, ...local])
+        completedRef.current = merged
+        setCompleted(merged)
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(Array.from(merged)))
+        setSyncStatus('synced')
+      } catch (e) {
+        if (cancelled) return
+        console.error('Failed to sync progress with your account', e)
+        setSyncStatus('offline')
       }
-
-      setCompleted(merged)
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(Array.from(merged)))
-      setSyncStatus('synced')
     }
 
-    syncFromSupabase()
+    syncWithAccount()
+    return () => {
+      cancelled = true
+    }
   }, [user, mode])
 
-  const saveToSupabase = async (questions: string[]) => {
-    if (!user || !supabase || !isSupabaseConfigured) {
-      setSyncStatus('local')
-      return
-    }
-    
+  /** Vercel mode: queues a write for the signed-in user, reporting how it went. */
+  const writeForUser = useCallback((write: () => Promise<unknown>) => {
     setSyncStatus('syncing')
-    const { error } = await supabase
-      .from('user_progress')
-      .upsert({ 
-        user_id: user.uid, 
-        completed_questions: questions 
-      }, { onConflict: 'user_id' })
+    writeChainRef.current = writeChainRef.current.then(write).then(
+      () => setSyncStatus('synced'),
+      (e) => {
+        console.error('Failed to save progress to your account', e)
+        setSyncStatus('offline')
+      },
+    )
+  }, [])
 
-    if (error) {
-      console.error('Supabase save error:', error)
-      setSyncStatus('offline')
-    } else {
-      setSyncStatus('synced')
-    }
-  }
-
-  // Latest completed set, so quick successive toggles don't read a stale render's state.
-  const completedRef = useRef(completed)
-  completedRef.current = completed
+  /** Flips one question in the on-screen state (optimistically); returns whether it is now completed. */
+  const flipCompletion = useCallback((questionId: string) => {
+    const nowCompleted = !completedRef.current.has(questionId)
+    const next = new Set(completedRef.current)
+    if (nowCompleted) next.add(questionId)
+    else next.delete(questionId)
+    completedRef.current = next
+    setCompleted(next)
+    if (nowCompleted) triggerConfetti()
+    return { nowCompleted, next }
+  }, [])
 
   // After a failed write, show what the server actually holds (if it can be reached).
   const reloadFromServer = useCallback(async () => {
     try {
-      setCompleted(new Set(await progressRequest()))
+      setCompleted(new Set(await progressRequest(null)))
     } catch (e) {
       console.error('Failed to reload progress from server', e)
     }
@@ -215,62 +206,36 @@ export function CompletionProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const toggleCompletionOnServer = useCallback(async (questionId: string) => {
-    const nowCompleted = !completedRef.current.has(questionId)
-    const next = new Set(completedRef.current)
-    if (nowCompleted) next.add(questionId)
-    else next.delete(questionId)
-    completedRef.current = next
-    setCompleted(next) // optimistic
-    if (nowCompleted) triggerConfetti()
+    const { nowCompleted } = flipCompletion(questionId)
 
     setSyncStatus('syncing')
     try {
-      await progressRequest({
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ questionId, completed: nowCompleted }),
-      })
+      await putCompletion(null, questionId, nowCompleted)
       setSyncStatus('synced')
     } catch (e) {
       console.error('Failed to save progress to server', e)
       await reloadFromServer()
     }
-  }, [reloadFromServer])
+  }, [flipCompletion, reloadFromServer])
 
   const toggleCompletion = useCallback((questionId: string) => {
     if (mode === null) return // not loaded yet: the list isn't shown, and we don't know where to save
     if (mode === 'local') return void toggleCompletionOnServer(questionId)
 
-    setCompleted((prev) => {
-      const newSet = new Set(prev)
-      const wasCompleted = newSet.has(questionId)
-
-      if (wasCompleted) {
-        newSet.delete(questionId)
-      } else {
-        newSet.add(questionId)
-        triggerConfetti()
-      }
-
-      // Save to localStorage
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(Array.from(newSet)))
-
-      // Save to Supabase if logged in
-      if (user) {
-        saveToSupabase(Array.from(newSet))
-      }
-
-      return newSet
-    })
-  }, [user, mode, toggleCompletionOnServer])
+    // Vercel mode: this browser keeps a copy, and the signed-in user's account gets the change.
+    const { nowCompleted, next } = flipCompletion(questionId)
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(Array.from(next)))
+    if (user) writeForUser(() => putCompletion(user, questionId, nowCompleted))
+  }, [user, mode, flipCompletion, toggleCompletionOnServer, writeForUser])
 
   const resetProgress = useCallback(async () => {
-    setCompleted(new Set())
+    completedRef.current = new Set()
+    setCompleted(completedRef.current)
 
     if (mode === 'local') {
       setSyncStatus('syncing')
       try {
-        await progressRequest({ method: 'DELETE' })
+        await progressRequest(null, { method: 'DELETE' })
         setSyncStatus('synced')
       } catch (e) {
         console.error('Failed to reset progress on server', e)
@@ -280,24 +245,8 @@ export function CompletionProvider({ children }: { children: ReactNode }) {
     }
 
     localStorage.removeItem(STORAGE_KEY)
-
-    if (user && supabase && isSupabaseConfigured) {
-      setSyncStatus('syncing')
-      const { error } = await supabase
-        .from('user_progress')
-        .upsert({ 
-          user_id: user.uid, 
-          completed_questions: [] 
-        }, { onConflict: 'user_id' })
-
-      if (error) {
-        console.error('Supabase reset error:', error)
-        setSyncStatus('offline')
-      } else {
-        setSyncStatus('synced')
-      }
-    }
-  }, [user, mode, reloadFromServer])
+    if (user) writeForUser(() => progressRequest(user, { method: 'DELETE' }))
+  }, [user, mode, reloadFromServer, writeForUser])
 
   const isCompleted = useCallback((questionId: string) => completed.has(questionId), [completed])
 
