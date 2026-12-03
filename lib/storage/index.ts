@@ -24,7 +24,9 @@ export const DEFAULT_DB_PATH = path.join('data', 'leetprep.db')
 
 /** Server-side: the SQLite database path for this process (relative paths resolve from the working directory). */
 export function getDbPath(env: Record<string, string | undefined> = process.env): string {
-  return path.resolve(env.LEETPREP_DB_PATH || DEFAULT_DB_PATH)
+  // turbopackIgnore: a runtime data path, not a source file; without it, output file
+  // tracing copies the whole project into the standalone build.
+  return path.resolve(/* turbopackIgnore: true */ env.LEETPREP_DB_PATH || DEFAULT_DB_PATH)
 }
 
 interface ServerStorage {

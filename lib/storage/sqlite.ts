@@ -14,7 +14,8 @@ export type SqliteDatabase = Database.Database
  * pending migrations. Safe to call repeatedly on the same file.
  */
 export function openSqliteDatabase(dbPath: string): SqliteDatabase {
-  fs.mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true })
+  // turbopackIgnore: see getDbPath; keeps output file tracing from copying the project.
+  fs.mkdirSync(path.dirname(path.resolve(/* turbopackIgnore: true */ dbPath)), { recursive: true })
   const db = new Database(dbPath)
   db.pragma('journal_mode = WAL')
   migrate(db, MIGRATIONS)
