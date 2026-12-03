@@ -73,9 +73,6 @@ export function CommandPalette({ companies, questions, onSelectCompany }: Comman
                 >
                   <Building2 className="h-4 w-4 text-primary/60" />
                   <span className="font-medium">{company.name}</span>
-                  <span className="ml-auto text-[10px] text-muted-foreground font-mono">
-                    {company.timeframes?.length || 0} periods
-                  </span>
                 </Command.Item>
               ))}
             </Command.Group>
@@ -95,8 +92,8 @@ export function CommandPalette({ companies, questions, onSelectCompany }: Comman
                     <Code2 className="h-4 w-4 text-primary/60" />
                     <span className="font-medium flex-1 truncate">{q.title}</span>
                     <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
-                      q.difficulty === 'Easy' ? 'bg-emerald-500/10 text-emerald-400' :
-                      q.difficulty === 'Medium' ? 'bg-amber-500/10 text-amber-400' :
+                      q.difficulty === 'easy' ? 'bg-emerald-500/10 text-emerald-400' :
+                      q.difficulty === 'medium' ? 'bg-amber-500/10 text-amber-400' :
                       'bg-red-500/10 text-red-400'
                     }`}>
                       {q.difficulty}

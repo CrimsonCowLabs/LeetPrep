@@ -288,8 +288,7 @@ export function QuestionList({ questions, companyId, timeframe, loading, maxFreq
                 className={cn(
                   "group transition-none border-b-white/5",
                   isDone ? "bg-muted/5 opacity-40" : "hover:bg-primary/[0.03]",
-                  isCelebrating && "bg-primary/10 animate-pulse",
-                  props.className
+                  isCelebrating && "bg-primary/10 animate-pulse"
                 )}
               />
             )

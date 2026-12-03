@@ -18,9 +18,9 @@ import { Logo, LogoText } from '@/components/logo'
 import * as THREE from 'three'
 import { gsap } from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer'
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass'
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass'
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 
 gsap.registerPlugin(ScrollTrigger)
 
@@ -148,7 +148,7 @@ export function LandingPage() {
             gridHelper.position.z = -500;
             gridHelper.rotation.x = Math.PI * 0.05;
             
-            gridHelper.material = new THREE.ShaderMaterial({
+            (gridHelper as THREE.LineSegments).material = new THREE.ShaderMaterial({
                 uniforms: {
                     color: { value: new THREE.Color(0x6366f1) }
                 },
@@ -376,7 +376,7 @@ export function LandingPage() {
             refs.stars.forEach(s => { if (s.material instanceof THREE.ShaderMaterial) s.material.uniforms.time.value = time; });
             if (refs.nebula?.material instanceof THREE.ShaderMaterial) refs.nebula.material.uniforms.time.value = time * 0.5;
 
-            if (refs.camera && refs.targetCameraX !== undefined) {
+            if (refs.camera && refs.targetCameraX !== undefined && refs.targetCameraY !== undefined && refs.targetCameraZ !== undefined) {
                 const smoothingFactor = 0.05;
                 smoothCameraPos.current.x += (refs.targetCameraX - smoothCameraPos.current.x) * smoothingFactor;
                 smoothCameraPos.current.y += (refs.targetCameraY - smoothCameraPos.current.y) * smoothingFactor;
