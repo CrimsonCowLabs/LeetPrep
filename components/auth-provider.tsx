@@ -7,7 +7,11 @@ import { useLeetPrepMode } from '@/components/mode-provider'
 // Firebase is loaded on demand, only in vercel mode, so local mode never initialises it.
 type FirebaseModule = typeof import('@/lib/firebase')
 let firebasePromise: Promise<FirebaseModule> | null = null
-const loadFirebase = () => (firebasePromise ??= import('@/lib/firebase'))
+const loadFirebase = () =>
+  (firebasePromise ??= import('@/lib/firebase').catch((error) => {
+    firebasePromise = null // allow a retry instead of caching the failure
+    throw error
+  }))
 
 interface AuthContextType {
   user: User | null
@@ -66,6 +70,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           console.error('Redirect sign-in failed:', error)
           handleAuthError(error)
         })
+    }).catch((error) => {
+      if (cancelled) return
+      console.error('Failed to load Firebase:', error)
+      setLoading(false)
     })
 
     return () => {

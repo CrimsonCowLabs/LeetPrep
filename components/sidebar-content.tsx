@@ -19,7 +19,7 @@ interface SidebarContentProps {
   authLoading: boolean
   user: User | null
   /** LEETPREP_MODE=local: no sign-in and no cloud-sync indicators. */
-  isLocalMode?: boolean
+  isLocalMode: boolean
   syncStatus: string
   syncLabel: string
   syncColor: string
@@ -38,7 +38,7 @@ export function SidebarContent({
   trendingCompanies,
   authLoading,
   user,
-  isLocalMode = false,
+  isLocalMode,
   syncStatus,
   syncLabel,
   syncColor,

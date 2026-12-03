@@ -25,6 +25,11 @@ describe('GET /api/config', () => {
     expect(await res.json()).toEqual({ mode: 'vercel' })
   })
 
+  it('fails loudly on an invalid LEETPREP_MODE', async () => {
+    vi.stubEnv('LEETPREP_MODE', 'cloud')
+    await expect(GET()).rejects.toThrow(/Invalid LEETPREP_MODE "cloud"/)
+  })
+
   it('is never cached, so the mode is read at request time', async () => {
     vi.stubEnv('LEETPREP_MODE', 'local')
     const res = await GET()
