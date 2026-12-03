@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import Database from 'better-sqlite3'
 import { MIGRATIONS, type Migration } from './migrations'
+import type { CodeStore, SavedCode } from './code-store'
 import type { ProgressStore } from './progress-store'
 
 export type SqliteDatabase = Database.Database
@@ -68,5 +69,44 @@ export class SqliteProgressStore implements ProgressStore {
 
   async reset(userId: string): Promise<void> {
     this.deleteAll.run(userId)
+  }
+}
+
+export class SqliteCodeStore implements CodeStore {
+  private readonly selectAll
+  private readonly selectOne
+  private readonly upsert
+
+  constructor(db: SqliteDatabase) {
+    this.selectAll = db.prepare<[string], { question_id: string } & SavedCode>(
+      'SELECT question_id, language, code FROM saved_code WHERE user_id = ? ORDER BY question_id',
+    )
+    this.selectOne = db.prepare<[string, string], SavedCode>(
+      'SELECT language, code FROM saved_code WHERE user_id = ? AND question_id = ?',
+    )
+    this.upsert = db.prepare<[string, string, string, string]>(`
+      INSERT INTO saved_code (user_id, question_id, language, code) VALUES (?, ?, ?, ?)
+      ON CONFLICT (user_id, question_id) DO UPDATE SET
+        language   = excluded.language,
+        code       = excluded.code,
+        updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    `)
+  }
+
+  async getAllSavedCode(userId: string): Promise<Record<string, SavedCode>> {
+    const all: Record<string, SavedCode> = {}
+    for (const { question_id, language, code } of this.selectAll.all(userId)) {
+      all[question_id] = { language, code }
+    }
+    return all
+  }
+
+  async getSavedCode(userId: string, questionId: string): Promise<SavedCode | null> {
+    const row = this.selectOne.get(userId, questionId)
+    return row ? { language: row.language, code: row.code } : null
+  }
+
+  async saveCode(userId: string, questionId: string, { language, code }: SavedCode): Promise<void> {
+    this.upsert.run(userId, questionId, language, code)
   }
 }

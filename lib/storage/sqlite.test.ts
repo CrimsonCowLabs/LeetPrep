@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MIGRATIONS } from './migrations'
-import { openSqliteDatabase, SqliteProgressStore } from './sqlite'
+import { openSqliteDatabase, SqliteCodeStore, SqliteProgressStore } from './sqlite'
 
 let dir: string
 let dbPath: string
@@ -88,5 +88,49 @@ describe('SqliteProgressStore', () => {
 
     const reopened = new SqliteProgressStore(openSqliteDatabase(dbPath))
     expect(await reopened.getCompleted('u1')).toEqual(['two-sum'])
+  })
+})
+
+describe('SqliteCodeStore', () => {
+  it('has no saved code for a fresh database', async () => {
+    const store = new SqliteCodeStore(openSqliteDatabase(dbPath))
+    expect(await store.getSavedCode('u1', 'two-sum')).toBeNull()
+    expect(await store.getAllSavedCode('u1')).toEqual({})
+  })
+
+  it('saves and loads code per question with its language', async () => {
+    const store = new SqliteCodeStore(openSqliteDatabase(dbPath))
+    await store.saveCode('u1', 'two-sum', { language: 'python', code: 'print(1)' })
+    await store.saveCode('u1', 'lru-cache', { language: 'go', code: 'package main' })
+
+    expect(await store.getSavedCode('u1', 'two-sum')).toEqual({ language: 'python', code: 'print(1)' })
+    expect(await store.getAllSavedCode('u1')).toEqual({
+      'two-sum': { language: 'python', code: 'print(1)' },
+      'lru-cache': { language: 'go', code: 'package main' },
+    })
+  })
+
+  it('overwrites the previous code and language for a question', async () => {
+    const store = new SqliteCodeStore(openSqliteDatabase(dbPath))
+    await store.saveCode('u1', 'two-sum', { language: 'python', code: 'print(1)' })
+    await store.saveCode('u1', 'two-sum', { language: 'javascript', code: '' })
+    expect(await store.getAllSavedCode('u1')).toEqual({ 'two-sum': { language: 'javascript', code: '' } })
+  })
+
+  it('keeps each user separate', async () => {
+    const store = new SqliteCodeStore(openSqliteDatabase(dbPath))
+    await store.saveCode('u1', 'two-sum', { language: 'python', code: 'a' })
+    await store.saveCode('u2', 'two-sum', { language: 'go', code: 'b' })
+    expect(await store.getSavedCode('u1', 'two-sum')).toEqual({ language: 'python', code: 'a' })
+    expect(await store.getSavedCode('u2', 'two-sum')).toEqual({ language: 'go', code: 'b' })
+  })
+
+  it('persists across reopening the database', async () => {
+    const db = openSqliteDatabase(dbPath)
+    await new SqliteCodeStore(db).saveCode('u1', 'two-sum', { language: 'rust', code: 'fn main() {}' })
+    db.close()
+
+    const reopened = new SqliteCodeStore(openSqliteDatabase(dbPath))
+    expect(await reopened.getSavedCode('u1', 'two-sum')).toEqual({ language: 'rust', code: 'fn main() {}' })
   })
 })

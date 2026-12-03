@@ -22,4 +22,17 @@ export const MIGRATIONS: readonly Migration[] = [
       );
     `,
   },
+  {
+    id: '0002_saved_code',
+    sql: `
+      CREATE TABLE saved_code (
+        user_id     TEXT NOT NULL,
+        question_id TEXT NOT NULL,
+        language    TEXT NOT NULL,
+        code        TEXT NOT NULL,
+        updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        PRIMARY KEY (user_id, question_id)
+      );
+    `,
+  },
 ]
