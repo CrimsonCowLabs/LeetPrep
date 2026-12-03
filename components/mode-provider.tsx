@@ -1,6 +1,7 @@
 'use client'
 
 import React, { createContext, useContext, useEffect, useState, ReactNode } from 'react'
+import { importBrowserDataOnce } from '@/lib/browser-import'
 import { DEFAULT_LEETPREP_MODE, isLeetPrepMode, type LeetPrepMode } from '@/lib/mode'
 
 interface ModeContextType {
@@ -26,13 +27,19 @@ async function fetchLeetPrepMode(): Promise<LeetPrepMode> {
   }
 }
 
-/** Learns the LEETPREP_MODE from the server at runtime (not from a build-time variable). */
+/**
+ * Learns the LEETPREP_MODE from the server at runtime (not from a build-time variable).
+ *
+ * In local mode, the one-time import of this browser's localStorage data runs before
+ * the mode is published, so nothing loads from or saves to the server until it is done.
+ */
 export function ModeProvider({ children }: { children: ReactNode }) {
   const [mode, setMode] = useState<LeetPrepMode | null>(null)
 
   useEffect(() => {
     let cancelled = false
-    fetchLeetPrepMode().then((m) => {
+    fetchLeetPrepMode().then(async (m) => {
+      if (m === 'local') await importBrowserDataOnce()
       if (!cancelled) setMode(m)
     })
     return () => {

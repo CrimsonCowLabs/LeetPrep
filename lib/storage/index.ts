@@ -1,10 +1,18 @@
 import path from 'node:path'
-import { openSqliteDatabase, SqliteCodeStore, SqliteProgressStore, type SqliteDatabase } from './sqlite'
+import {
+  openSqliteDatabase,
+  SqliteBrowserImportStore,
+  SqliteCodeStore,
+  SqliteProgressStore,
+  type SqliteDatabase,
+} from './sqlite'
+import type { BrowserImportStore } from './browser-import-store'
 import type { CodeStore } from './code-store'
 import type { ProgressStore } from './progress-store'
 
 export { LOCAL_USER_ID, type ProgressStore } from './progress-store'
 export { MAX_CODE_LENGTH, type CodeStore, type SavedCode } from './code-store'
+export type { BrowserData, BrowserImportStore } from './browser-import-store'
 
 /** Where the SQLite database lives unless `LEETPREP_DB_PATH` says otherwise. */
 export const DEFAULT_DB_PATH = path.join('data', 'leetprep.db')
@@ -19,6 +27,7 @@ interface ServerStorage {
   db: SqliteDatabase
   progress: ProgressStore
   code: CodeStore
+  browserImport: BrowserImportStore
 }
 
 // Kept on globalThis so dev-mode hot reloads reuse one connection instead of leaking them.
@@ -31,7 +40,13 @@ function getServerStorage(): ServerStorage {
 
   current?.db.close()
   const db = openSqliteDatabase(dbPath)
-  const storage = { dbPath, db, progress: new SqliteProgressStore(db), code: new SqliteCodeStore(db) }
+  const storage = {
+    dbPath,
+    db,
+    progress: new SqliteProgressStore(db),
+    code: new SqliteCodeStore(db),
+    browserImport: new SqliteBrowserImportStore(db),
+  }
   globalForStorage.__leetprepStorage = storage
   return storage
 }
@@ -52,6 +67,11 @@ export function getProgressStore(): ProgressStore {
 /** The saved-code store for local mode, backed by the same SQLite database. */
 export function getCodeStore(): CodeStore {
   return getServerStorage().code
+}
+
+/** The one-time `localStorage` import for local mode, writing to the same SQLite database. */
+export function getBrowserImportStore(): BrowserImportStore {
+  return getServerStorage().browserImport
 }
 
 /** Closes the database connection; the next access reopens it. */

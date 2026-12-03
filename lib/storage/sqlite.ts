@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import Database from 'better-sqlite3'
 import { MIGRATIONS, type Migration } from './migrations'
+import type { BrowserData, BrowserImportStore } from './browser-import-store'
 import type { CodeStore, SavedCode } from './code-store'
 import type { ProgressStore } from './progress-store'
 
@@ -108,5 +109,41 @@ export class SqliteCodeStore implements CodeStore {
 
   async saveCode(userId: string, questionId: string, { language, code }: SavedCode): Promise<void> {
     this.upsert.run(userId, questionId, language, code)
+  }
+}
+
+export class SqliteBrowserImportStore implements BrowserImportStore {
+  private readonly runImport
+
+  constructor(db: SqliteDatabase) {
+    const attempted = db.prepare<[string]>('SELECT 1 FROM browser_imports WHERE user_id = ?').pluck()
+    const hasProgress = db.prepare<[string]>('SELECT 1 FROM completed_questions WHERE user_id = ? LIMIT 1').pluck()
+    const hasCode = db.prepare<[string]>('SELECT 1 FROM saved_code WHERE user_id = ? LIMIT 1').pluck()
+    const recordAttempt = db.prepare<[string, number]>('INSERT INTO browser_imports (user_id, imported) VALUES (?, ?)')
+    const insertCompleted = db.prepare<[string, string]>(
+      'INSERT OR IGNORE INTO completed_questions (user_id, question_id) VALUES (?, ?)',
+    )
+    const insertCode = db.prepare<[string, string, string, string]>(
+      'INSERT OR IGNORE INTO saved_code (user_id, question_id, language, code) VALUES (?, ?, ?, ?)',
+    )
+
+    this.runImport = db.transaction((userId: string, { completed, savedCode }: BrowserData): boolean => {
+      if (attempted.get(userId)) return false
+      const imported = !hasProgress.get(userId) && !hasCode.get(userId)
+      recordAttempt.run(userId, imported ? 1 : 0)
+      if (!imported) return false
+
+      for (const questionId of completed) insertCompleted.run(userId, questionId)
+      for (const [questionId, { language, code }] of Object.entries(savedCode)) {
+        insertCode.run(userId, questionId, language, code)
+      }
+      return true
+    })
+  }
+
+  async importOnce(userId: string, data: BrowserData): Promise<boolean> {
+    // IMMEDIATE takes the write lock before the checks, so concurrent imports (even from
+    // other processes on the same file) can't both see an empty server.
+    return this.runImport.immediate(userId, data)
   }
 }

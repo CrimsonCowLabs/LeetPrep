@@ -4,12 +4,15 @@ type Entry = { language: string; code: string }
 
 /**
  * Stubs `fetch` with a fake server for client tests: `/api/config` answers `mode`,
- * and `/api/code` behaves like the real route, holding saved code in `server`.
+ * `/api/code` behaves like the real route, holding saved code in `server`, and
+ * `/api/import` declines.
  */
 export function stubCodeServer(mode: 'local' | 'vercel', initial: Record<string, Entry> = {}) {
   const server: Record<string, Entry> = { ...initial }
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     if (url === '/api/config') return new Response(JSON.stringify({ mode }))
+    // The one-time localStorage import is covered in lib/browser-import.test.tsx; here it always declines.
+    if (url === '/api/import') return new Response(JSON.stringify({ imported: false }))
     if (url === '/api/code') {
       if ((init?.method ?? 'GET') === 'PUT') {
         const { questionId, language, code } = JSON.parse(String(init?.body))

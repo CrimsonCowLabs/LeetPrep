@@ -29,6 +29,8 @@ function stubServer(mode: 'local' | 'vercel', initial: string[] = []) {
   const server = new Set(initial)
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     if (url === '/api/config') return new Response(JSON.stringify({ mode }))
+    // The one-time localStorage import is covered in lib/browser-import.test.tsx; here it always declines.
+    if (url === '/api/import') return new Response(JSON.stringify({ imported: false }))
     if (url === '/api/progress') {
       const method = init?.method ?? 'GET'
       if (method === 'PUT') {

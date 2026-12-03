@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MIGRATIONS } from './migrations'
-import { openSqliteDatabase, SqliteCodeStore, SqliteProgressStore } from './sqlite'
+import { openSqliteDatabase, SqliteBrowserImportStore, SqliteCodeStore, SqliteProgressStore } from './sqlite'
 
 let dir: string
 let dbPath: string
@@ -132,5 +132,83 @@ describe('SqliteCodeStore', () => {
 
     const reopened = new SqliteCodeStore(openSqliteDatabase(dbPath))
     expect(await reopened.getSavedCode('u1', 'two-sum')).toEqual({ language: 'rust', code: 'fn main() {}' })
+  })
+})
+
+describe('SqliteBrowserImportStore', () => {
+  const browserData = {
+    completed: ['two-sum', 'lru-cache'],
+    savedCode: { 'two-sum': { language: 'python', code: 'print(1)' } },
+  }
+
+  function stores() {
+    const db = openSqliteDatabase(dbPath)
+    return {
+      db,
+      imports: new SqliteBrowserImportStore(db),
+      progress: new SqliteProgressStore(db),
+      code: new SqliteCodeStore(db),
+    }
+  }
+
+  it('copies browser data in when the user has no data on the server', async () => {
+    const { imports, progress, code } = stores()
+    expect(await imports.importOnce('u1', browserData)).toBe(true)
+    expect((await progress.getCompleted('u1')).sort()).toEqual(['lru-cache', 'two-sum'])
+    expect(await code.getAllSavedCode('u1')).toEqual(browserData.savedCode)
+  })
+
+  it('imports nothing when the user already has completed questions', async () => {
+    const { imports, progress, code } = stores()
+    await progress.setCompleted('u1', 'valid-anagram', true)
+    expect(await imports.importOnce('u1', browserData)).toBe(false)
+    expect(await progress.getCompleted('u1')).toEqual(['valid-anagram'])
+    expect(await code.getAllSavedCode('u1')).toEqual({})
+  })
+
+  it('imports nothing when the user already has saved code', async () => {
+    const { imports, progress, code } = stores()
+    await code.saveCode('u1', 'two-sum', { language: 'go', code: 'package main' })
+    expect(await imports.importOnce('u1', browserData)).toBe(false)
+    expect(await progress.getCompleted('u1')).toEqual([])
+    expect(await code.getAllSavedCode('u1')).toEqual({ 'two-sum': { language: 'go', code: 'package main' } })
+  })
+
+  it('imports at most once, even after the server data is cleared', async () => {
+    const { imports, progress, code } = stores()
+    expect(await imports.importOnce('u1', { completed: ['two-sum'], savedCode: {} })).toBe(true)
+    await progress.reset('u1')
+
+    expect(await imports.importOnce('u1', browserData)).toBe(false)
+    expect(await progress.getCompleted('u1')).toEqual([])
+    expect(await code.getAllSavedCode('u1')).toEqual({})
+  })
+
+  it('does not import later once an import was declined because the server had data', async () => {
+    const { imports, progress } = stores()
+    await progress.setCompleted('u1', 'valid-anagram', true)
+    expect(await imports.importOnce('u1', browserData)).toBe(false)
+    await progress.reset('u1')
+
+    expect(await imports.importOnce('u1', browserData)).toBe(false)
+    expect(await progress.getCompleted('u1')).toEqual([])
+  })
+
+  it('keeps each user separate', async () => {
+    const { imports, progress } = stores()
+    expect(await imports.importOnce('u1', browserData)).toBe(true)
+    expect(await imports.importOnce('u2', { completed: ['valid-anagram'], savedCode: {} })).toBe(true)
+    expect(await progress.getCompleted('u2')).toEqual(['valid-anagram'])
+  })
+
+  it('remembers the import across reopening the database', async () => {
+    const first = stores()
+    expect(await first.imports.importOnce('u1', { completed: ['two-sum'], savedCode: {} })).toBe(true)
+    await first.progress.reset('u1')
+    first.db.close()
+
+    const { imports, progress } = stores()
+    expect(await imports.importOnce('u1', browserData)).toBe(false)
+    expect(await progress.getCompleted('u1')).toEqual([])
   })
 })

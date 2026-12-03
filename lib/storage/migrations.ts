@@ -35,4 +35,15 @@ export const MIGRATIONS: readonly Migration[] = [
       );
     `,
   },
+  {
+    // One row per user once a localStorage import was attempted; `imported` = 0 when declined.
+    id: '0003_browser_imports',
+    sql: `
+      CREATE TABLE browser_imports (
+        user_id      TEXT PRIMARY KEY,
+        imported     INTEGER NOT NULL,
+        attempted_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      );
+    `,
+  },
 ]
