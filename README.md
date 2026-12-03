@@ -42,6 +42,7 @@
 - [Firebase Authentication Setup](#firebase-authentication-setup)
 - [Supabase Progress Sync Setup](#supabase-progress-sync-setup)
 - [Vercel Deployment](#vercel-deployment)
+- [Self-hosting with Docker](#self-hosting-with-docker)
 - [Changelog](#changelog)
 - [License](#license)
 
@@ -218,6 +219,59 @@ The schema grants nothing to `anon`/`authenticated` and keeps RLS enabled with n
 2. Import repo in [Vercel](https://vercel.com/)
 3. Add all environment variables in **Project Settings** → **Environment Variables**
 4. Deploy — Vercel auto-detects Next.js
+
+---
+
+## Self-hosting with Docker
+
+Runs LeetPrep in **local mode**: no sign-in, no Firebase or Supabase, and all progress,
+saved code and cached problem descriptions in one SQLite file, `./data/leetprep.db`.
+You only need Docker with Compose; no `.env.local` is required.
+
+### Run
+
+```bash
+git clone https://github.com/CrimsonCowLabs/LeetPrep.git
+cd LeetPrep
+docker compose up -d --build
+# Open http://127.0.0.1:3000
+```
+
+The container listens on the host's loopback interface only (`127.0.0.1:3000`), so it
+isn't reachable from other machines until you expose it. It restarts automatically
+(`restart: unless-stopped`), and `./data` is created on first start. Your data survives
+`docker compose down` / `up` and rebuilds; deleting `./data` deletes it.
+The container runs as uid 1000 and, on start, makes `./data` and its files owned by
+that uid.
+
+### Expose it on your tailnet
+
+```bash
+tailscale serve --bg --https=8443 http://127.0.0.1:3000
+```
+
+LeetPrep is then at `https://<machine>.<tailnet>.ts.net:8443`, for devices on your
+tailnet only. Port 8443 leaves any existing `tailscale serve` on `:443` alone.
+`tailscale serve status` shows what is served; `tailscale serve --https=8443 off` stops it.
+
+### Back up
+
+```bash
+docker compose exec -u node leetprep node -e "new (require('better-sqlite3'))('/app/data/leetprep.db').backup('/app/data/leetprep-backup.db').then(() => console.log('saved data/leetprep-backup.db'))"
+```
+
+This takes a consistent copy while the app is running and leaves it at
+`./data/leetprep-backup.db`; copy it somewhere off this machine to keep it safe. To restore, stop the app (`docker compose down`), replace
+`./data/leetprep.db` with the backup, delete any `leetprep.db-wal` / `leetprep.db-shm`
+next to it, and start again.
+
+### Update
+
+```bash
+git pull && docker compose up -d --build
+```
+
+Database migrations run automatically on startup.
 
 ---
 

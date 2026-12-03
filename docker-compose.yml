@@ -1,0 +1,17 @@
+# LeetPrep in local mode: `docker compose up -d --build`, then open http://127.0.0.1:3000.
+# See "Self-hosting with Docker" in README.md for tailnet exposure, backups and updates.
+services:
+  leetprep:
+    build: .
+    image: leetprep:local
+    environment:
+      LEETPREP_MODE: local
+      LEETPREP_DB_PATH: /app/data/leetprep.db
+    ports:
+      # Loopback only: not reachable from other machines unless you expose it
+      # yourself (e.g. `tailscale serve`).
+      - "127.0.0.1:3000:3000"
+    volumes:
+      # Progress, saved code and the problem cache live in ./data/leetprep.db.
+      - ./data:/app/data
+    restart: unless-stopped

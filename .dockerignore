@@ -1,0 +1,30 @@
+# Rebuilt inside the image
+node_modules
+.next
+tsconfig.tsbuildinfo
+
+# Local-mode SQLite database: bind-mounted at runtime, never baked into the image
+data
+
+# Secrets and local config
+.env*
+.vercel
+
+# Not needed to build the app
+.git
+.gitignore
+.claude
+.gemini
+.DS_Store
+*.pem
+screenshots
+legacy
+docs
+supabase
+README.md
+LICENSE
+AGENTS.md
+Dockerfile
+docker-compose.yml
+.dockerignore
+npm-debug.log*
