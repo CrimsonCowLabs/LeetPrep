@@ -173,6 +173,10 @@ NEXT_PUBLIC_SITE_URL=https://hopefuel.vercel.app
 
 # Optional: Google Search Console
 NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION=your_code
+
+# Optional: Piston execute endpoint for Python, Java, C++, Go, Rust and Ruby
+# (server-side only; JavaScript/TypeScript always run in the browser)
+# PISTON_URL=http://localhost:2000/api/v2/execute
 ```
 
 ### Install & Run
@@ -243,6 +247,35 @@ isn't reachable from other machines until you expose it. It restarts automatical
 `docker compose down` / `up` and rebuilds; deleting `./data` deletes it.
 The container runs as uid 1000 and, on start, makes `./data` and its files owned by
 that uid.
+
+### Run Python and other languages (optional)
+
+JavaScript and TypeScript always run in your browser. Python, Java, C++, Go, Rust and
+Ruby run on a [Piston](https://github.com/engineer-man/piston) container that the
+`runner` profile adds:
+
+```bash
+docker compose --profile runner up -d --build
+```
+
+- **Piston needs an x86_64 (amd64) Linux host** with cgroup v2 (any current distro).
+  Its image and language packages are amd64-only, so this doesn't work on ARM
+  machines such as Apple Silicon Macs or a Raspberry Pi. The container runs
+  `privileged`, which Piston's sandbox (isolate) requires.
+- Each `up` with the profile also starts a one-off `piston-packages` container that
+  installs Python into the `piston-packages` volume (the first time it downloads for a
+  few minutes; later it finds Python already installed). Follow it with
+  `docker compose logs -f piston-packages`; until it finishes, Python runs report that
+  the runtime is unknown.
+- More languages: set `PISTON_PACKAGES` when you start it, e.g.
+  `PISTON_PACKAGES="python=3.12.0 java=15.0.2 gcc=10.2.0 go=1.16.2 rust=1.68.2 ruby=3.0.1" docker compose --profile runner up -d`
+  (`gcc` provides C++). To list what Piston offers:
+  `docker compose --profile runner run --rm piston-packages curl -s http://piston:2000/api/v2/packages`.
+- Piston isn't published on the host; only the app talks to it. A run may take
+  3 seconds (plus up to 10 for compiling) before it is stopped.
+- Without the profile those languages say the code runner is not reachable, and
+  only JavaScript/TypeScript run. `docker compose --profile runner down` stops
+  everything, Piston included.
 
 ### Expose it on your tailnet
 

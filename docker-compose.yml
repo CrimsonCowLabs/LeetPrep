@@ -1,4 +1,5 @@
 # LeetPrep in local mode: `docker compose up -d --build`, then open http://127.0.0.1:3000.
+# Add `--profile runner` to also run Python and other non-JS languages (x86_64 hosts only).
 # See "Self-hosting with Docker" in README.md for tailnet exposure, backups and updates.
 services:
   leetprep:
@@ -7,6 +8,9 @@ services:
     environment:
       LEETPREP_MODE: local
       LEETPREP_DB_PATH: /app/data/leetprep.db
+      # The `piston` service below. Only resolves when the `runner` profile is on;
+      # without it, non-JS languages report that the code runner is not reachable.
+      PISTON_URL: http://piston:2000/api/v2/execute
     ports:
       # Loopback only: not reachable from other machines unless you expose it
       # yourself (e.g. `tailscale serve`).
@@ -15,3 +19,51 @@ services:
       # Progress, saved code and the problem cache live in ./data/leetprep.db.
       - ./data:/app/data
     restart: unless-stopped
+
+  # Code runner for non-JS languages: `docker compose --profile runner up -d`.
+  # Piston's image and packages are amd64-only. Not published on the host: only the
+  # app reaches it, over the compose network.
+  piston:
+    profiles: ["runner"]
+    image: ghcr.io/engineer-man/piston
+    # Piston's sandbox (isolate) needs to manage cgroups and namespaces.
+    privileged: true
+    volumes:
+      - piston-packages:/piston/packages
+    tmpfs:
+      - /tmp:exec
+    restart: unless-stopped
+
+  # One-off: installs Piston language packages (default: Python) into the volume
+  # above, then exits. Already-installed packages are left as they are.
+  # More languages: PISTON_PACKAGES="python=3.12.0 gcc=10.2.0 ..." (see README).
+  piston-packages:
+    profiles: ["runner"]
+    image: curlimages/curl
+    depends_on:
+      - piston
+    environment:
+      PISTON_PACKAGES: ${PISTON_PACKAGES:-python=3.12.0}
+    command:
+      - sh
+      - -c
+      - |
+        until curl -sf http://piston:2000/api/v2/runtimes > /dev/null; do
+          echo "waiting for piston..."; sleep 2
+        done
+        installed=$$(curl -s http://piston:2000/api/v2/runtimes)
+        for pkg in $$PISTON_PACKAGES; do
+          language=$${pkg%%=*}; version=$${pkg#*=}
+          if echo "$$installed" | grep -q "\"language\":\"$$language\",\"version\":\"$$version\""; then
+            echo "$$language $$version already installed"; continue
+          fi
+          echo "installing $$language $$version (this can take a few minutes)..."
+          curl -s --max-time 900 -X POST -H "Content-Type: application/json" \
+            -d "{\"language\":\"$$language\",\"version\":\"$$version\"}" \
+            http://piston:2000/api/v2/packages
+          echo
+        done
+    restart: "no"
+
+volumes:
+  piston-packages:

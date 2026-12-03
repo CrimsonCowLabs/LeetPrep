@@ -8,6 +8,9 @@ import { useSavedCode } from '@/hooks/use-saved-code'
 import { useLeetPrepMode } from '@/components/mode-provider'
 import { getStarterCode } from '@/lib/starter-code'
 import { runJavaScript } from '@/lib/js-runner/runner'
+import { useAuth } from '@/components/auth-provider'
+import { apiAuthHeaders, type ApiUser } from '@/lib/api-auth'
+import { describeRunResult, type RunError, type RunResult } from '@/lib/code-runner'
 import { cn } from '@/lib/utils'
 
 const MonacoEditor = dynamic(() => import('@monaco-editor/react'), { ssr: false })
@@ -25,6 +28,34 @@ const LANGUAGES = [
   { id: 'ruby', label: 'Ruby', version: '3.2.1', template: `def solution()\n  # Write your code here\n  nil\nend\n\nputs solution()` },
 ]
 
+/**
+ * Runs non-JS code through the server (`POST /api/run`, which forwards to Piston).
+ * Resolves to the output panel's text, or `null` if the run was cancelled.
+ */
+async function runOnServer(
+  language: { id: string; label: string },
+  code: string,
+  user: ApiUser | null,
+  signal: AbortSignal,
+): Promise<{ output: string; ok: boolean } | null> {
+  try {
+    const res = await fetch('/api/run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(await apiAuthHeaders(user)) },
+      body: JSON.stringify({ language: language.id, code }),
+      signal,
+    })
+    const body = await res.json().catch(() => null)
+    if (res.ok && body) return describeRunResult(body as RunResult)
+    if (res.status === 401) return { output: `Sign in to run ${language.label} code.`, ok: false }
+    const error = (body as RunError | null)?.error ?? `The server could not run the code (HTTP ${res.status}).`
+    return { output: `${error}\n\nJavaScript and TypeScript always run in your browser.`, ok: false }
+  } catch (e) {
+    if (signal.aborted) return null
+    return { output: `Could not reach the server: ${e instanceof Error ? e.message : String(e)}`, ok: false }
+  }
+}
+
 interface CodeEditorProps {
   questionTitle?: string
   problemSlug?: string
@@ -34,6 +65,7 @@ type OutputStatus = 'idle' | 'running' | 'success' | 'error'
 
 export function CodeEditor({ questionTitle, problemSlug }: CodeEditorProps) {
   const { saveCode, getSavedCode, syncStatus } = useSavedCode()
+  const { user } = useAuth()
   const questionId = questionTitle || '__global__'
   const saved = getSavedCode(questionId)
 
@@ -115,21 +147,18 @@ export function CodeEditor({ questionTitle, problemSlug }: CodeEditorProps) {
     setStatus('running')
     setOutput('')
 
-    if (!BROWSER_LANGS.includes(language.id)) {
-      setOutput(
-        `${language.label} execution requires a backend API.\n\n` +
-        `Switch to JavaScript or TypeScript for instant in-browser execution.\n\n` +
-        `To run all languages, deploy Piston:\n` +
-        `https://railway.app/template/piston\n` +
-        `Then set NEXT_PUBLIC_PISTON_API_URL in .env.local`
-      )
-      setStatus('error')
-      return
-    }
-
     runController.current?.abort()
     const controller = new AbortController()
     runController.current = controller
+
+    if (!BROWSER_LANGS.includes(language.id)) {
+      const finished = await runOnServer(language, code, user, controller.signal)
+      if (!finished) return
+      setOutput(finished.output)
+      setStatus(finished.ok ? 'success' : 'error')
+      return
+    }
+
     let result
     try {
       result = await runJavaScript(code, { signal: controller.signal })
