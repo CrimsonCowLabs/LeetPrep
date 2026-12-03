@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react'
 import { Loader2, AlertCircle, Lightbulb, TestTube } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
+import { sanitizeProblemHtml } from '@/lib/problem-html'
 
 interface ProblemData {
   title: string
@@ -93,13 +94,10 @@ export function ProblemPanel({ leetcodeSlug, difficulty }: ProblemPanelProps) {
         ))}
       </div>
 
-      {/* Description - render HTML safely */}
+      {/* Description - LeetCode HTML, sanitised with DOMPurify */}
       <div
         className="prose prose-invert prose-sm max-w-none [&_code]:text-xs [&_code]:bg-white/5 [&_code]:px-1 [&_code]:py-0.5 [&_code]:rounded [&_pre]:bg-white/5 [&_pre]:p-3 [&_pre]:rounded-xl [&_pre]:border [&_pre]:border-white/5 [&_pre]:text-xs [&_p]:leading-relaxed [&_li]:leading-relaxed [&_strong]:text-foreground [&_em]:text-foreground [&_.example-block]:bg-white/[0.02] [&_.example-block]:rounded-xl [&_.example-block]:p-4 [&_.example-block]:border [&_.example-block]:border-white/5 [&_.example-block]:my-3"
-        dangerouslySetInnerHTML={{ __html: data.content
-          .replace(/<strong class="example">/g, '<strong class="example text-xs uppercase tracking-wider text-muted-foreground font-bold">')
-          .replace(/<p>\s*&nbsp;\s*<\/p>/g, '')
-        }}
+        dangerouslySetInnerHTML={{ __html: sanitizeProblemHtml(data.content) }}
       />
 
       {/* Example test cases */}

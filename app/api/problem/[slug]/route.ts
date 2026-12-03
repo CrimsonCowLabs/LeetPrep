@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { isValidProblemSlug } from '@/lib/problem-slug'
 
 const LEETCODE_GRAPHQL = 'https://leetcode.com/graphql'
 
@@ -22,8 +23,8 @@ export async function GET(
 ) {
   const { slug } = await params
 
-  if (!slug) {
-    return NextResponse.json({ error: 'Missing slug' }, { status: 400 })
+  if (!isValidProblemSlug(slug)) {
+    return NextResponse.json({ error: 'Invalid slug' }, { status: 400 })
   }
 
   try {
