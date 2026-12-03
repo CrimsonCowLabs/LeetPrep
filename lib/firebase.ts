@@ -1,3 +1,5 @@
+// Importing this module initialises Firebase. Only load it (dynamically) in
+// vercel mode; in local mode it must never be imported.
 import { initializeApp, getApps } from 'firebase/app'
 import { getAuth, GoogleAuthProvider } from 'firebase/auth'
 import { getFirestore } from 'firebase/firestore'
@@ -21,3 +23,11 @@ export const db = getFirestore(app)
 export const googleProvider = new GoogleAuthProvider()
 googleProvider.addScope('profile')
 googleProvider.addScope('email')
+
+export {
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
+  signOut,
+} from 'firebase/auth'

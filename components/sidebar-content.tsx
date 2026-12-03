@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useState } from 'react'
-import { Search, CheckCircle2, Cloud, CloudOff, Loader2, LogOut, Menu, RotateCcw, AlertTriangle } from 'lucide-react'
+import { Search, CheckCircle2, Cloud, CloudOff, Loader2, LogOut, Menu, RotateCcw, AlertTriangle, HardDrive } from 'lucide-react'
 import { Company } from '@/lib/data'
 import { LogoText } from '@/components/logo'
 import { Input } from '@/components/ui/input'
@@ -18,6 +18,8 @@ interface SidebarContentProps {
   trendingCompanies: string[]
   authLoading: boolean
   user: User | null
+  /** LEETPREP_MODE=local: no sign-in and no cloud-sync indicators. */
+  isLocalMode?: boolean
   syncStatus: string
   syncLabel: string
   syncColor: string
@@ -36,6 +38,7 @@ export function SidebarContent({
   trendingCompanies,
   authLoading,
   user,
+  isLocalMode = false,
   syncStatus,
   syncLabel,
   syncColor,
@@ -49,6 +52,43 @@ export function SidebarContent({
     resetProgress?.()
     setShowResetConfirm(false)
   }
+
+  const resetControls = (
+    <>
+      {showResetConfirm ? (
+        <div className="flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={handleReset}
+            className="h-8 w-8 rounded-lg hover:bg-destructive/20 hover:text-destructive transition-colors"
+            title="Confirm reset"
+          >
+            <AlertTriangle className="h-4 w-4 text-destructive" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => setShowResetConfirm(false)}
+            className="h-8 w-8 rounded-lg hover:bg-muted/30 transition-colors"
+            title="Cancel"
+          >
+            <RotateCcw className="h-3 w-3" />
+          </Button>
+        </div>
+      ) : (
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={() => setShowResetConfirm(true)}
+          className="h-8 w-8 rounded-lg hover:bg-destructive/10 hover:text-destructive transition-colors"
+          title="Reset progress"
+        >
+          <RotateCcw className="h-4 w-4" />
+        </Button>
+      )}
+    </>
+  )
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
@@ -121,6 +161,19 @@ export function SidebarContent({
               <div className="h-2 w-16 bg-muted/30 rounded shimmer" />
             </div>
           </div>
+        ) : isLocalMode ? (
+          <div className="flex items-center gap-3 px-2">
+            <div className="h-10 w-10 rounded-full bg-gradient-to-br from-primary to-accent flex items-center justify-center border-2 border-primary/30">
+              <HardDrive className="h-4 w-4 text-white" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-bold truncate">Local</p>
+              <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Self-hosted</p>
+            </div>
+            <div className="flex gap-1">
+              {resetControls}
+            </div>
+          </div>
         ) : user ? (
           <div className="flex items-center gap-3 px-2">
             <div className="relative">
@@ -154,38 +207,7 @@ export function SidebarContent({
               </div>
             </div>
             <div className="flex gap-1">
-              {showResetConfirm ? (
-                <div className="flex items-center gap-1">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={handleReset}
-                    className="h-8 w-8 rounded-lg hover:bg-destructive/20 hover:text-destructive transition-colors"
-                    title="Confirm reset"
-                  >
-                    <AlertTriangle className="h-4 w-4 text-destructive" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => setShowResetConfirm(false)}
-                    className="h-8 w-8 rounded-lg hover:bg-muted/30 transition-colors"
-                    title="Cancel"
-                  >
-                    <RotateCcw className="h-3 w-3" />
-                  </Button>
-                </div>
-              ) : (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => setShowResetConfirm(true)}
-                  className="h-8 w-8 rounded-lg hover:bg-destructive/10 hover:text-destructive transition-colors"
-                  title="Reset progress"
-                >
-                  <RotateCcw className="h-4 w-4" />
-                </Button>
-              )}
+              {resetControls}
               <Button
                 variant="ghost"
                 size="icon"

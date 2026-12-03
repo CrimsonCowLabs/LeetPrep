@@ -38,6 +38,7 @@ import {
 } from "@/components/ui/select"
 import { useCompletion } from '@/hooks/use-completion'
 import { useAuth } from '@/components/auth-provider'
+import { useLeetPrepMode } from '@/components/mode-provider'
 import { ProgressRing } from '@/components/progress-ring'
 import { CommandPalette } from '@/components/command-palette'
 import { LandingPage } from '@/components/landing-page'
@@ -83,6 +84,8 @@ export default function Home() {
   const [isMobile, setIsMobile] = useState(false)
   const { isCompleted, syncStatus, resetProgress } = useCompletion()
   const { user, loading: authLoading, error: authError, signInWithGoogle, signOut } = useAuth()
+  const { mode: leetPrepMode } = useLeetPrepMode()
+  const isLocalMode = leetPrepMode === 'local'
   const { toast } = useToast()
 
   const COLORS = ['#8884d8', '#82ca9d', '#ffc658', '#ff8042', '#0088fe']
@@ -235,8 +238,8 @@ export default function Home() {
     )
   }
 
-  // Show landing page for unauthenticated users
-  if (!user) {
+  // Show landing page for unauthenticated users (local mode has no login)
+  if (!user && !isLocalMode) {
     return <LandingPage />
   }
 
@@ -271,6 +274,7 @@ export default function Home() {
           trendingCompanies={trendingCompanies}
           authLoading={authLoading}
           user={user}
+          isLocalMode={isLocalMode}
           syncStatus={syncStatus}
           syncLabel={syncLabel}
           syncColor={syncColor}
@@ -314,6 +318,7 @@ export default function Home() {
                 trendingCompanies={trendingCompanies}
                 authLoading={authLoading}
                 user={user}
+                isLocalMode={isLocalMode}
                 syncStatus={syncStatus}
                 syncLabel={syncLabel}
                 syncColor={syncColor}

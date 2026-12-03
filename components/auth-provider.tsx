@@ -1,16 +1,13 @@
 'use client'
 
 import React, { createContext, useContext, useEffect, useState, ReactNode } from 'react'
-import {
-  User,
-  onAuthStateChanged,
-  signInWithPopup,
-  signInWithRedirect,
-  getRedirectResult,
-  signOut as firebaseSignOut,
-  AuthError,
-} from 'firebase/auth'
-import { auth, googleProvider } from '@/lib/firebase'
+import type { User, AuthError } from 'firebase/auth'
+import { useLeetPrepMode } from '@/components/mode-provider'
+
+// Firebase is loaded on demand, only in vercel mode, so local mode never initialises it.
+type FirebaseModule = typeof import('@/lib/firebase')
+let firebasePromise: Promise<FirebaseModule> | null = null
+const loadFirebase = () => (firebasePromise ??= import('@/lib/firebase'))
 
 interface AuthContextType {
   user: User | null
@@ -35,27 +32,47 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      setUser(user)
-      setLoading(false)
-    })
-    return unsubscribe
-  }, [])
+  const { mode } = useLeetPrepMode()
 
-  // Check for redirect result on mount
   useEffect(() => {
-    getRedirectResult(auth)
-      .then((result) => {
-        if (result?.user) {
-          console.log('Successfully signed in via redirect')
-        }
+    if (mode === null) return // still waiting for /api/config
+
+    // Local mode: no login, no Firebase. The app acts as a single implicit user.
+    if (mode === 'local') {
+      setUser(null)
+      setLoading(false)
+      return
+    }
+
+    let cancelled = false
+    let unsubscribe: (() => void) | undefined
+
+    loadFirebase().then(({ auth, onAuthStateChanged, getRedirectResult }) => {
+      if (cancelled) return
+
+      unsubscribe = onAuthStateChanged(auth, (user) => {
+        setUser(user)
+        setLoading(false)
       })
-      .catch((error: AuthError) => {
-        console.error('Redirect sign-in failed:', error)
-        handleAuthError(error)
-      })
-  }, [])
+
+      // Check for redirect result on mount
+      getRedirectResult(auth)
+        .then((result) => {
+          if (result?.user) {
+            console.log('Successfully signed in via redirect')
+          }
+        })
+        .catch((error: AuthError) => {
+          console.error('Redirect sign-in failed:', error)
+          handleAuthError(error)
+        })
+    })
+
+    return () => {
+      cancelled = true
+      unsubscribe?.()
+    }
+  }, [mode])
 
   const handleAuthError = (error: AuthError) => {
     let errorMessage = 'Failed to sign in with Google. Please try again.'
@@ -91,8 +108,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   const signInWithGoogle = async () => {
+    if (mode !== 'vercel') return
     try {
       setError(null)
+      const { auth, googleProvider, signInWithPopup, signInWithRedirect } = await loadFirebase()
       // Configure the provider
       googleProvider.setCustomParameters({
         prompt: 'select_account'
@@ -120,8 +139,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   const signOut = async () => {
+    if (mode !== 'vercel') return
     try {
       setError(null)
+      const { auth, signOut: firebaseSignOut } = await loadFirebase()
       await firebaseSignOut(auth)
       // Hard refresh to clear all in-memory state cleanly
       window.location.reload()
