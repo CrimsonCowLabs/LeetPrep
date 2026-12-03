@@ -16,6 +16,10 @@ vi.mock('next/dynamic', () => ({
     },
 }))
 
+// The sandbox needs a real browser; the runner itself is tested in lib/js-runner.
+const runJavaScript = vi.fn()
+vi.mock('@/lib/js-runner/runner', () => ({ runJavaScript: (...args: unknown[]) => runJavaScript(...args) }))
+
 import { ModeProvider } from '@/components/mode-provider'
 import { stubCodeServer } from '@/test/stub-code-server'
 import { CodeEditor } from './code-editor'
@@ -129,5 +133,66 @@ describe('CodeEditor in vercel mode', () => {
       'Two Sum': { language: 'javascript', code: 'console.log(1)' },
     })
     expect(fetchMock).not.toHaveBeenCalledWith('/api/code', expect.anything())
+  })
+})
+
+describe('CodeEditor running code', () => {
+  async function run(result: object) {
+    stubCodeServer('vercel')
+    runJavaScript.mockResolvedValue(result)
+    await renderEditor('Two Sum')
+    await type('console.log(1)')
+    const runButton = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('Run'))!
+    await act(async () => runButton.click())
+    return container.querySelector('pre')?.textContent
+  }
+
+  it('runs the editor code in the sandbox runner and shows its output', async () => {
+    expect(await run({ status: 'success', output: ['1', '⚠ careful'] })).toBe('1\n⚠ careful')
+    expect(runJavaScript).toHaveBeenCalledWith('console.log(1)', expect.objectContaining({ signal: expect.any(AbortSignal) }))
+    expect(container.textContent).toContain('Executed')
+  })
+
+  it('says when there was no output', async () => {
+    expect(await run({ status: 'success', output: [] })).toBe('(no output)')
+  })
+
+  it('shows a runtime error after the output so far', async () => {
+    expect(await run({ status: 'error', output: ['before'], error: 'x is not defined' })).toBe('before\nx is not defined')
+    expect(container.textContent).toContain('Error')
+  })
+
+  it('reports a run that was stopped by the timeout', async () => {
+    expect(await run({ status: 'timeout', output: [], timeoutMs: 5000 })).toBe(
+      'Execution timed out after 5 seconds and was stopped. Check for an infinite loop.',
+    )
+    expect(container.textContent).toContain('Error')
+  })
+
+  it('reports a sandbox that could not start instead of spinning forever', async () => {
+    stubCodeServer('vercel')
+    runJavaScript.mockRejectedValue(new Error('no document'))
+    await renderEditor('Two Sum')
+    const runButton = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('Run'))!
+    await act(async () => runButton.click())
+
+    expect(container.querySelector('pre')?.textContent).toBe('Could not start the sandbox: no document')
+    expect(runButton.disabled).toBe(false)
+  })
+
+  it('cancels a run in progress when switching question', async () => {
+    stubCodeServer('vercel')
+    let signal: AbortSignal | undefined
+    runJavaScript.mockImplementation((_code: string, options: { signal: AbortSignal }) => {
+      signal = options.signal
+      return new Promise(() => {})
+    })
+    await renderEditor('Two Sum')
+    const runButton = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('Run'))!
+    await act(async () => runButton.click())
+    expect(signal?.aborted).toBe(false)
+
+    await renderEditor('LRU Cache')
+    expect(signal?.aborted).toBe(true)
   })
 })

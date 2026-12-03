@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { useSavedCode } from '@/hooks/use-saved-code'
 import { useLeetPrepMode } from '@/components/mode-provider'
 import { getStarterCode } from '@/lib/starter-code'
+import { runJavaScript } from '@/lib/js-runner/runner'
 import { cn } from '@/lib/utils'
 
 const MonacoEditor = dynamic(() => import('@monaco-editor/react'), { ssr: false })
@@ -91,7 +92,12 @@ export function CodeEditor({ questionTitle, problemSlug }: CodeEditorProps) {
     setStatus('idle')
   }, [questionId, getSavedCode, problemSlug])
 
+  // Cancel a run still in progress when the question changes or the editor closes.
+  const runController = useRef<AbortController | null>(null)
+  useEffect(() => () => runController.current?.abort(), [questionId])
+
   const switchLanguage = (id: string) => {
+    runController.current?.abort()
     const lang = LANGUAGES.find(l => l.id === id) || LANGUAGES[0]
     const s = getSavedCode(questionId)
     if (s && s.language === id) {
@@ -105,7 +111,7 @@ export function CodeEditor({ questionTitle, problemSlug }: CodeEditorProps) {
     setStatus('idle')
   }
 
-  const runCode = () => {
+  const runCode = async () => {
     setStatus('running')
     setOutput('')
 
@@ -121,31 +127,30 @@ export function CodeEditor({ questionTitle, problemSlug }: CodeEditorProps) {
       return
     }
 
+    runController.current?.abort()
+    const controller = new AbortController()
+    runController.current = controller
+    let result
     try {
-      const logs: string[] = []
-      const mockConsole = {
-        log: (...args: any[]) => logs.push(args.map(a => typeof a === 'object' ? JSON.stringify(a, null, 2) : String(a)).join(' ')),
-        warn: (...args: any[]) => logs.push('⚠ ' + args.join(' ')),
-        error: (...args: any[]) => logs.push('✖ ' + args.join(' ')),
-        info: (...args: any[]) => logs.push(args.join(' ')),
-      }
-
-      const fn = new Function('console', code)
-      fn(mockConsole)
-
-      if (logs.length === 0) {
-        setOutput('(no output)')
-      } else {
-        setOutput(logs.join('\n'))
-      }
-      setStatus('success')
-    } catch (e: any) {
-      setOutput(e?.message || String(e))
+      result = await runJavaScript(code, { signal: controller.signal })
+    } catch (e) {
+      setOutput(`Could not start the sandbox: ${e instanceof Error ? e.message : String(e)}`)
       setStatus('error')
+      return
     }
+    if (result.status === 'cancelled') return
+
+    const lines = [...result.output]
+    if (result.status === 'error') lines.push(result.error)
+    if (result.status === 'timeout') {
+      lines.push(`Execution timed out after ${result.timeoutMs / 1000} seconds and was stopped. Check for an infinite loop.`)
+    }
+    setOutput(result.status === 'success' && lines.length === 0 ? '(no output)' : lines.join('\n'))
+    setStatus(result.status === 'success' ? 'success' : 'error')
   }
 
   const resetCode = () => {
+    runController.current?.abort()
     const t = getTemplate(language.id)
     setCode(t)
     setOutput('')
