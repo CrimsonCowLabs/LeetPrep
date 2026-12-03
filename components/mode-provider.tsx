@@ -39,6 +39,7 @@ export function ModeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false
     fetchLeetPrepMode().then(async (m) => {
+      if (cancelled) return
       if (m === 'local') await importBrowserDataOnce()
       if (!cancelled) setMode(m)
     })

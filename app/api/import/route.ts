@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getLeetPrepMode } from '@/lib/mode'
-import { getBrowserImportStore, LOCAL_USER_ID, MAX_CODE_LENGTH, type BrowserData } from '@/lib/storage'
+import { getBrowserImportStore, LOCAL_USER_ID, MAX_CODE_LENGTH, type BrowserImportStore } from '@/lib/storage'
+import { isQuestionId, toSavedCode, type BrowserData } from '@/lib/storage/browser-import-store'
 
 // Reads mode and DB path per request, and uses the native SQLite module.
 export const dynamic = 'force-dynamic'
@@ -8,21 +9,33 @@ export const runtime = 'nodejs'
 
 const NO_STORE = { 'Cache-Control': 'no-store' }
 
+/**
+ * The store and user this request acts on, or `null` when the import API is not
+ * available. Only local mode (single implicit user, SQLite) is served; vercel
+ * mode keeps its own localStorage/Supabase sync.
+ */
+function resolveImport(): { store: BrowserImportStore; userId: string } | null {
+  if (getLeetPrepMode() !== 'local') return null
+  return { store: getBrowserImportStore(), userId: LOCAL_USER_ID }
+}
+
 const errorResponse = (status: number, error: string) => NextResponse.json({ error }, { status, headers: NO_STORE })
 
-const isNonEmptyString = (value: unknown): value is string => typeof value === 'string' && value !== ''
+const notAvailable = () => errorResponse(404, 'The import API is only available in local mode.')
 
+/** The body as browser data, or `null` if any part of it is malformed (nothing is imported then). */
 function parseBrowserData(body: unknown): BrowserData | null {
   const { completed, savedCode } = (body ?? {}) as { completed?: unknown; savedCode?: unknown }
-  if (!Array.isArray(completed) || !completed.every(isNonEmptyString)) return null
+  if (!Array.isArray(completed) || !completed.every(isQuestionId)) return null
   if (typeof savedCode !== 'object' || savedCode === null || Array.isArray(savedCode)) return null
 
+  const parsed: BrowserData['savedCode'] = {}
   for (const [questionId, entry] of Object.entries(savedCode)) {
-    const { language, code } = (entry ?? {}) as { language?: unknown; code?: unknown }
-    if (!isNonEmptyString(questionId) || !isNonEmptyString(language)) return null
-    if (typeof code !== 'string' || code.length > MAX_CODE_LENGTH) return null
+    const saved = toSavedCode(entry)
+    if (!isQuestionId(questionId) || !saved) return null
+    parsed[questionId] = saved
   }
-  return { completed, savedCode: savedCode as BrowserData['savedCode'] }
+  return { completed, savedCode: parsed }
 }
 
 /**
@@ -34,7 +47,8 @@ function parseBrowserData(body: unknown): BrowserData | null {
  * later calls (from any tab or browser) never merge or overwrite.
  */
 export async function POST(request: Request) {
-  if (getLeetPrepMode() !== 'local') return errorResponse(404, 'The import API is only available in local mode.')
+  const target = resolveImport()
+  if (!target) return notAvailable()
 
   let body: unknown
   try {
@@ -50,6 +64,6 @@ export async function POST(request: Request) {
     )
   }
 
-  const imported = await getBrowserImportStore().importOnce(LOCAL_USER_ID, data)
+  const imported = await target.store.importOnce(target.userId, data)
   return NextResponse.json({ imported }, { headers: NO_STORE })
 }

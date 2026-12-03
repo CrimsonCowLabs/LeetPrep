@@ -86,6 +86,11 @@ function stubServer(
   return { fetchMock, server, calls }
 }
 
+/** Lets the import's retry delays (250 ms, then 500 ms) pass. */
+async function waitOutRetries() {
+  await act(() => new Promise((resolve) => setTimeout(resolve, 900)))
+}
+
 function storeInBrowser(completed: string[], code: Record<string, Entry>) {
   localStorage.setItem(PROGRESS_KEY, JSON.stringify(completed))
   localStorage.setItem(CODE_KEY, JSON.stringify(code))
@@ -155,6 +160,7 @@ describe('importing localStorage in local mode', () => {
   })
 
   it('skips malformed localStorage entries and imports the rest', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     localStorage.setItem(PROGRESS_KEY, JSON.stringify(['two-sum', 3, '']))
     localStorage.setItem(
       CODE_KEY,
@@ -165,6 +171,7 @@ describe('importing localStorage in local mode', () => {
 
     expect([...server.completed]).toEqual(['two-sum'])
     expect(server.savedCode).toEqual({ 'two-sum': { language: 'python', code: 'print(1)' } })
+    expect(warn).toHaveBeenCalledWith(expect.any(String), ['broken', 'junk'])
   })
 
   it('treats unparseable localStorage as nothing stored', async () => {
@@ -192,12 +199,31 @@ describe('importing localStorage in local mode', () => {
     expect(calls('/api/code')).toHaveLength(1)
   })
 
-  it('still loads from the server if the import fails, and tries again next load', async () => {
+  it('retries the import after a transient failure', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     storeInBrowser(['two-sum'], {})
-    stubServer('local', {}, { importResponse: async () => new Response('boom', { status: 500 }) })
+    let failures = 1
+    const { server, calls } = stubServer('local', {}, {
+      importResponse: async () => {
+        if (failures-- > 0) return new Response('boom', { status: 503 })
+        server.completed.add('two-sum')
+        return new Response(JSON.stringify({ imported: true }))
+      },
+    })
     await renderApp()
-    expect(completion.isLoaded).toBe(true)
+    await waitOutRetries()
+
+    expect(calls('/api/import')).toHaveLength(2)
+    expect(completion.isCompleted('two-sum')).toBe(true)
+  })
+
+  it('still loads from the server if the import keeps failing, and tries again next load', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    storeInBrowser(['two-sum'], {})
+    const failing = stubServer('local', {}, { importResponse: async () => new Response('boom', { status: 500 }) })
+    await renderApp()
+    await waitOutRetries()
+    expect(failing.calls('/api/import')).toHaveLength(3)
     expect(savedCode.isLoaded).toBe(true)
     act(() => root.unmount())
 
