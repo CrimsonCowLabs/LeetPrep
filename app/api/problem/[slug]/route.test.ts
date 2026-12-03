@@ -30,6 +30,7 @@ beforeEach(() => {
 
 afterEach(() => {
   closeServerStorage()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
   fs.rmSync(dir, { recursive: true, force: true })
@@ -152,6 +153,32 @@ describe('GET /api/problem/[slug] in local mode', () => {
 
     fetchMock.mockResolvedValueOnce(Response.json({ data: { question } }))
     await get('two-sum')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('falls back to LeetCode when the cache database cannot be opened', async () => {
+    vi.stubEnv('LEETPREP_DB_PATH', dir) // a directory, so SQLite can't open it
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    fetchMock.mockImplementation(async () => Response.json({ data: { question } }))
+
+    const res = await get('two-sum')
+
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual(question)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('falls back to LeetCode when a cached entry cannot be read', async () => {
+    fetchMock.mockImplementation(async () => Response.json({ data: { question } }))
+    await get('two-sum')
+    const { getProblemCache } = await import('@/lib/storage')
+    vi.spyOn(getProblemCache()!, 'get').mockRejectedValueOnce(new Error('corrupt row'))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const res = await get('two-sum')
+
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual(question)
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 

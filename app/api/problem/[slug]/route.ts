@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { isValidProblemSlug } from '@/lib/problem-slug'
-import { getProblemCache } from '@/lib/storage'
+import { getLeetPrepMode } from '@/lib/mode'
+import type { ProblemCache } from '@/lib/storage'
 
 // Local mode reads and writes the SQLite problem cache (a native module).
 export const runtime = 'nodejs'
@@ -21,6 +22,21 @@ query questionData($titleSlug: String!) {
 }
 `
 
+/**
+ * Local mode's SQLite problem cache, or `null` in vercel mode or if it can't be opened.
+ * Storage is imported only in local mode, so vercel mode never loads the SQLite module.
+ */
+async function openProblemCache(): Promise<ProblemCache | null> {
+  if (getLeetPrepMode() !== 'local') return null
+  try {
+    const { getProblemCache } = await import('@/lib/storage')
+    return getProblemCache()
+  } catch (error) {
+    console.error('Problem cache unavailable', error)
+    return null
+  }
+}
+
 export async function GET(
   _req: NextRequest,
   { params }: { params: Promise<{ slug: string }> }
@@ -32,8 +48,9 @@ export async function GET(
   }
 
   // Local mode: a problem fetched once is served from SQLite from then on (works offline).
-  const cache = getProblemCache()
-  const cached = await cache?.get(slug)
+  const cache = await openProblemCache()
+  // A failed read only costs the cache; fall back to fetching from LeetCode.
+  const cached = await cache?.get(slug).catch(error => console.error('Failed to read cached problem', slug, error))
   if (cached) return NextResponse.json(cached)
 
   try {
