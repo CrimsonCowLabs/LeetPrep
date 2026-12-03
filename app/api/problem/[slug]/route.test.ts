@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { MAX_PROBLEM_SLUG_LENGTH } from '@/lib/problem-slug'
 import { GET } from './route'
 
 const fetchMock = vi.fn()
@@ -20,7 +21,7 @@ afterEach(() => {
 })
 
 describe('GET /api/problem/[slug]', () => {
-  it.each(['', 'Two-Sum', '../graphql', 'two sum', 'a'.repeat(101), 'two-sum"}'])(
+  it.each(['', 'Two-Sum', '../graphql', 'two sum', 'a'.repeat(MAX_PROBLEM_SLUG_LENGTH + 1), 'two-sum"}'])(
     'rejects malformed slug %j with 400 and no upstream request',
     async slug => {
       const res = await get(slug)

@@ -27,7 +27,7 @@ describe('sanitizeProblemHtml', () => {
     }
   })
 
-  it('strips iframes and inline frames of other documents', () => {
+  it('strips iframes and embedded objects', () => {
     const el = render('<iframe src="https://evil.example"></iframe><object data="x"></object><p>ok</p>')
     expect(el.querySelector('iframe, object')).toBeNull()
     expect(el.textContent).toBe('ok')
@@ -58,9 +58,15 @@ describe('sanitizeProblemHtml', () => {
     expect(el.querySelector('.example-block')).not.toBeNull()
   })
 
-  it('styles example headings and drops empty spacer paragraphs', () => {
-    const el = render('<p><strong class="example">Example 1:</strong></p><p>&nbsp;</p><p>x</p>')
-    expect(el.querySelector('strong.example')?.className).toContain('uppercase')
-    expect(el.querySelectorAll('p')).toHaveLength(2)
+  it('keeps new-tab links but forces rel=noopener', () => {
+    const a = render('<a href="https://example.com" target="_blank">x</a>').querySelector('a')
+    expect(a?.getAttribute('target')).toBe('_blank')
+    expect(a?.getAttribute('rel')).toBe('noopener noreferrer')
+  })
+
+  it('keeps example headings and nbsp spacer paragraphs in the form the panel restyles', () => {
+    const html = sanitizeProblemHtml('<p><strong class="example">Example 1:</strong></p><p>&nbsp;</p>')
+    expect(html).toContain('<strong class="example">')
+    expect(html).toMatch(/<p>\s*&nbsp;\s*<\/p>/)
   })
 })
