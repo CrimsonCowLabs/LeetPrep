@@ -1,8 +1,9 @@
 'use client'
 
-import React, { useState, useEffect, useCallback, createContext, useContext, ReactNode } from 'react'
+import React, { useState, useEffect, useCallback, useRef, createContext, useContext, ReactNode } from 'react'
 import { supabase, isSupabaseConfigured } from '@/lib/supabase'
 import { useAuth } from '@/components/auth-provider'
+import { useLeetPrepMode } from '@/components/mode-provider'
 
 const STORAGE_KEY = 'completed-questions-v1'
 
@@ -23,6 +24,14 @@ const CompletionContext = createContext<CompletionContextType>({
   syncStatus: 'local',
   resetProgress: () => {},
 })
+
+// Local mode: the server (SQLite behind /api/progress) is the source of truth.
+async function progressRequest(init?: RequestInit): Promise<string[]> {
+  const res = await fetch('/api/progress', { cache: 'no-store', ...init })
+  if (!res.ok) throw new Error(`/api/progress responded ${res.status}`)
+  const { completed } = await res.json()
+  return completed as string[]
+}
 
 // Confetti celebration effect
 const triggerConfetti = async () => {
@@ -64,9 +73,34 @@ export function CompletionProvider({ children }: { children: ReactNode }) {
   const [isLoaded, setIsLoaded] = useState(false)
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('local')
   const { user } = useAuth()
+  const { mode } = useLeetPrepMode()
 
-  // Load from localStorage on mount
+  // Load from the server in local mode, otherwise from localStorage
   useEffect(() => {
+    if (mode === null) return // still waiting for /api/config
+
+    if (mode === 'local') {
+      let cancelled = false
+      setSyncStatus('syncing')
+      progressRequest()
+        .then((questions) => {
+          if (cancelled) return
+          setCompleted(new Set(questions))
+          setSyncStatus('synced')
+        })
+        .catch((e) => {
+          if (cancelled) return
+          console.error('Failed to load progress from server', e)
+          setSyncStatus('offline')
+        })
+        .finally(() => {
+          if (!cancelled) setIsLoaded(true)
+        })
+      return () => {
+        cancelled = true
+      }
+    }
+
     try {
       const stored = localStorage.getItem(STORAGE_KEY)
       if (stored) {
@@ -77,10 +111,13 @@ export function CompletionProvider({ children }: { children: ReactNode }) {
     } finally {
       setIsLoaded(true)
     }
-  }, [])
+  }, [mode])
 
   // Sync with Supabase when user logs in
   useEffect(() => {
+    // Wait for /api/config so this runs once; local mode has no login (progress lives on the server).
+    if (mode === null || mode === 'local') return
+
     if (!user) {
       setSyncStatus('local')
       return
@@ -139,7 +176,7 @@ export function CompletionProvider({ children }: { children: ReactNode }) {
     }
 
     syncFromSupabase()
-  }, [user])
+  }, [user, mode])
 
   const saveToSupabase = async (questions: string[]) => {
     if (!user || !supabase || !isSupabaseConfigured) {
@@ -163,7 +200,47 @@ export function CompletionProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  // Latest completed set, so quick successive toggles don't read a stale render's state.
+  const completedRef = useRef(completed)
+  completedRef.current = completed
+
+  // After a failed write, show what the server actually holds (if it can be reached).
+  const reloadFromServer = useCallback(async () => {
+    try {
+      setCompleted(new Set(await progressRequest()))
+    } catch (e) {
+      console.error('Failed to reload progress from server', e)
+    }
+    setSyncStatus('offline')
+  }, [])
+
+  const toggleCompletionOnServer = useCallback(async (questionId: string) => {
+    const nowCompleted = !completedRef.current.has(questionId)
+    const next = new Set(completedRef.current)
+    if (nowCompleted) next.add(questionId)
+    else next.delete(questionId)
+    completedRef.current = next
+    setCompleted(next) // optimistic
+    if (nowCompleted) triggerConfetti()
+
+    setSyncStatus('syncing')
+    try {
+      await progressRequest({
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ questionId, completed: nowCompleted }),
+      })
+      setSyncStatus('synced')
+    } catch (e) {
+      console.error('Failed to save progress to server', e)
+      await reloadFromServer()
+    }
+  }, [reloadFromServer])
+
   const toggleCompletion = useCallback((questionId: string) => {
+    if (mode === null) return // not loaded yet: the list isn't shown, and we don't know where to save
+    if (mode === 'local') return void toggleCompletionOnServer(questionId)
+
     setCompleted((prev) => {
       const newSet = new Set(prev)
       const wasCompleted = newSet.has(questionId)
@@ -185,10 +262,23 @@ export function CompletionProvider({ children }: { children: ReactNode }) {
 
       return newSet
     })
-  }, [user])
+  }, [user, mode, toggleCompletionOnServer])
 
   const resetProgress = useCallback(async () => {
     setCompleted(new Set())
+
+    if (mode === 'local') {
+      setSyncStatus('syncing')
+      try {
+        await progressRequest({ method: 'DELETE' })
+        setSyncStatus('synced')
+      } catch (e) {
+        console.error('Failed to reset progress on server', e)
+        await reloadFromServer()
+      }
+      return
+    }
+
     localStorage.removeItem(STORAGE_KEY)
 
     if (user && supabase && isSupabaseConfigured) {
@@ -207,7 +297,7 @@ export function CompletionProvider({ children }: { children: ReactNode }) {
         setSyncStatus('synced')
       }
     }
-  }, [user])
+  }, [user, mode, reloadFromServer])
 
   const isCompleted = useCallback((questionId: string) => completed.has(questionId), [completed])
 

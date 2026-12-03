@@ -22,3 +22,6 @@ yarn-error.log*
 
 # vercel
 .vercel
+
+# local-mode SQLite database (LEETPREP_DB_PATH default)
+/data/

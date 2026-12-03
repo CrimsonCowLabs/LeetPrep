@@ -1,0 +1,25 @@
+/**
+ * Plain SQL schema migrations for the SQLite database, applied in order on startup.
+ *
+ * Append new migrations with the next id; never edit or reorder one that has shipped,
+ * because applied ids are recorded in `schema_migrations` and skipped thereafter.
+ * They live in TypeScript (not loose .sql files) so they are bundled with the server.
+ */
+export interface Migration {
+  id: string
+  sql: string
+}
+
+export const MIGRATIONS: readonly Migration[] = [
+  {
+    id: '0001_completed_questions',
+    sql: `
+      CREATE TABLE completed_questions (
+        user_id      TEXT NOT NULL,
+        question_id  TEXT NOT NULL,
+        completed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        PRIMARY KEY (user_id, question_id)
+      );
+    `,
+  },
+]

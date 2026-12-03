@@ -1,0 +1,92 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { MIGRATIONS } from './migrations'
+import { openSqliteDatabase, SqliteProgressStore } from './sqlite'
+
+let dir: string
+let dbPath: string
+
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'leetprep-sqlite-'))
+  dbPath = path.join(dir, 'nested', 'leetprep.db')
+})
+
+afterEach(() => {
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+describe('openSqliteDatabase', () => {
+  it('creates the parent directory and the database file', () => {
+    const db = openSqliteDatabase(dbPath)
+    db.close()
+    expect(fs.existsSync(dbPath)).toBe(true)
+  })
+
+  it('applies every migration once and records it', () => {
+    const db = openSqliteDatabase(dbPath)
+    const applied = db.prepare('SELECT id FROM schema_migrations ORDER BY id').pluck().all()
+    expect(applied).toEqual(MIGRATIONS.map((m) => m.id))
+    db.close()
+  })
+
+  it('is idempotent: reopening does not re-run or fail on applied migrations', () => {
+    openSqliteDatabase(dbPath).close()
+    const db = openSqliteDatabase(dbPath)
+    const count = db.prepare('SELECT COUNT(*) FROM schema_migrations').pluck().get()
+    expect(count).toBe(MIGRATIONS.length)
+    db.close()
+  })
+})
+
+describe('SqliteProgressStore', () => {
+  it('starts with no completed questions', async () => {
+    const store = new SqliteProgressStore(openSqliteDatabase(dbPath))
+    expect(await store.getCompleted('u1')).toEqual([])
+  })
+
+  it('marks questions completed and not completed', async () => {
+    const store = new SqliteProgressStore(openSqliteDatabase(dbPath))
+    await store.setCompleted('u1', 'two-sum', true)
+    await store.setCompleted('u1', 'lru-cache', true)
+    expect((await store.getCompleted('u1')).sort()).toEqual(['lru-cache', 'two-sum'])
+
+    await store.setCompleted('u1', 'two-sum', false)
+    expect(await store.getCompleted('u1')).toEqual(['lru-cache'])
+  })
+
+  it('treats repeated marks as no-ops', async () => {
+    const store = new SqliteProgressStore(openSqliteDatabase(dbPath))
+    await store.setCompleted('u1', 'two-sum', true)
+    await store.setCompleted('u1', 'two-sum', true)
+    await store.setCompleted('u1', 'missing', false)
+    expect(await store.getCompleted('u1')).toEqual(['two-sum'])
+  })
+
+  it('keeps each user separate', async () => {
+    const store = new SqliteProgressStore(openSqliteDatabase(dbPath))
+    await store.setCompleted('u1', 'two-sum', true)
+    await store.setCompleted('u2', 'lru-cache', true)
+    expect(await store.getCompleted('u1')).toEqual(['two-sum'])
+    expect(await store.getCompleted('u2')).toEqual(['lru-cache'])
+  })
+
+  it('resets only the given user', async () => {
+    const store = new SqliteProgressStore(openSqliteDatabase(dbPath))
+    await store.setCompleted('u1', 'two-sum', true)
+    await store.setCompleted('u2', 'lru-cache', true)
+    await store.reset('u1')
+    expect(await store.getCompleted('u1')).toEqual([])
+    expect(await store.getCompleted('u2')).toEqual(['lru-cache'])
+  })
+
+  it('persists across reopening the database', async () => {
+    const db = openSqliteDatabase(dbPath)
+    await new SqliteProgressStore(db).setCompleted('u1', 'two-sum', true)
+    db.close()
+
+    const reopened = new SqliteProgressStore(openSqliteDatabase(dbPath))
+    expect(await reopened.getCompleted('u1')).toEqual(['two-sum'])
+  })
+})
