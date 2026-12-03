@@ -128,8 +128,10 @@ export function CompletionProvider({ children }: { children: ReactNode }) {
   // Latest completed set, so quick successive toggles don't read a stale render's state.
   const completedRef = useRef(completed)
   completedRef.current = completed
-  // Vercel mode: writes for the signed-in user go out one at a time so they land in order.
+  // Vercel mode: the sign-in sync and writes for the signed-in user go out one at a time so they land in order.
   const writeChainRef = useRef<Promise<void>>(Promise.resolve())
+  // Vercel mode: changes made while the sign-in sync runs, re-applied over its merged result.
+  const changedDuringSyncRef = useRef<{ reset: boolean; toggled: Map<string, boolean> } | null>(null)
 
   // Vercel mode: when a user signs in, merge this browser's progress with their account's.
   useEffect(() => {
@@ -143,31 +145,42 @@ export function CompletionProvider({ children }: { children: ReactNode }) {
 
     let cancelled = false
     const syncWithAccount = async () => {
-      setSyncStatus('syncing')
       try {
         const cloud = new Set(await progressRequest(user))
         const local = readBrowserData()?.completed ?? []
         // Questions completed in this browser before signing in are added to the account.
         for (const questionId of local) {
+          if (cancelled) return
           if (!cloud.has(questionId)) await putCompletion(user, questionId, true)
         }
         if (cancelled) return
 
-        const merged = new Set<string>([...cloud, ...local])
+        // Toggles and resets made meanwhile are queued behind this sync; keep them on screen too.
+        const changed = changedDuringSyncRef.current
+        const merged = changed?.reset ? new Set<string>() : new Set<string>([...cloud, ...local])
+        for (const [questionId, nowCompleted] of changed?.toggled ?? []) {
+          if (nowCompleted) merged.add(questionId)
+          else merged.delete(questionId)
+        }
+        changedDuringSyncRef.current = null
         completedRef.current = merged
         setCompleted(merged)
         localStorage.setItem(STORAGE_KEY, JSON.stringify(Array.from(merged)))
         setSyncStatus('synced')
       } catch (e) {
         if (cancelled) return
+        changedDuringSyncRef.current = null
         console.error('Failed to sync progress with your account', e)
         setSyncStatus('offline')
       }
     }
 
-    syncWithAccount()
+    setSyncStatus('syncing')
+    changedDuringSyncRef.current = { reset: false, toggled: new Map() }
+    writeChainRef.current = writeChainRef.current.then(syncWithAccount)
     return () => {
       cancelled = true
+      changedDuringSyncRef.current = null
     }
   }, [user, mode])
 
@@ -225,6 +238,7 @@ export function CompletionProvider({ children }: { children: ReactNode }) {
     // Vercel mode: this browser keeps a copy, and the signed-in user's account gets the change.
     const { nowCompleted, next } = flipCompletion(questionId)
     localStorage.setItem(STORAGE_KEY, JSON.stringify(Array.from(next)))
+    changedDuringSyncRef.current?.toggled.set(questionId, nowCompleted)
     if (user) writeForUser(() => putCompletion(user, questionId, nowCompleted))
   }, [user, mode, flipCompletion, toggleCompletionOnServer, writeForUser])
 
@@ -245,6 +259,7 @@ export function CompletionProvider({ children }: { children: ReactNode }) {
     }
 
     localStorage.removeItem(STORAGE_KEY)
+    if (changedDuringSyncRef.current) changedDuringSyncRef.current = { reset: true, toggled: new Map() }
     if (user) writeForUser(() => progressRequest(user, { method: 'DELETE' }))
   }, [user, mode, reloadFromServer, writeForUser])
 

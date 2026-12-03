@@ -104,6 +104,11 @@ export function useSavedCode() {
       return
     }
 
+    // Nothing is sent for this account until its code has been loaded (see saveCodeOnServer).
+    serverLoadedRef.current = false
+    sentRef.current = {}
+    failedRef.current.clear()
+
     let cancelled = false
     const syncWithAccount = async () => {
       setSyncStatus('syncing')
@@ -112,6 +117,7 @@ export function useSavedCode() {
         // Local takes precedence (most recent edits): send what the account doesn't have yet.
         const localCode = readBrowserData()?.savedCode ?? {}
         for (const [questionId, entry] of Object.entries(localCode)) {
+          if (cancelled) return
           if (!sameEntry(cloudCode[questionId], entry)) await saveCodeToServer(user, questionId, entry)
         }
         if (cancelled) return

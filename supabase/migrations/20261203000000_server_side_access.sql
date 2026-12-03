@@ -11,14 +11,15 @@
 
 begin;
 
--- Stop handing new objects in `public` to the anon key.
+-- Stop handing objects this role creates in `public` later to the anon key. (Only covers
+-- objects created by the role running this; the explicit grants below are what lock
+-- down the existing table and functions.)
 alter default privileges in schema public revoke all on tables from anon, authenticated;
 alter default privileges in schema public revoke all on sequences from anon, authenticated;
-alter default privileges in schema public revoke execute on functions from public, anon, authenticated;
+alter default privileges in schema public revoke execute on functions from anon, authenticated;
 
 -- Table: no access for anon/authenticated; least privilege for service_role.
-revoke all on table public.user_progress from public, anon, authenticated;
-revoke all on table public.user_progress from service_role;
+revoke all on table public.user_progress from public, anon, authenticated, service_role;
 grant select, insert, update, delete on table public.user_progress to service_role;
 
 -- RLS back on (in case it was disabled as the old README said), with no policies:

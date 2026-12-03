@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { getLeetPrepMode } from '@/lib/mode'
 import {
   openSqliteDatabase,
   SqliteBrowserImportStore,
@@ -10,7 +11,6 @@ import type { BrowserImportStore } from './browser-import-store'
 import type { CodeStore } from './code-store'
 import type { ProgressStore } from './progress-store'
 import { createSupabaseServiceClient, getSupabaseConfig, SupabaseCodeStore, SupabaseProgressStore } from './supabase'
-import { getLeetPrepMode } from '@/lib/mode'
 
 export { LOCAL_USER_ID, type ProgressStore } from './progress-store'
 export { MAX_CODE_LENGTH, type CodeStore, type SavedCode } from './code-store'

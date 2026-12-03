@@ -7,10 +7,12 @@
 -- access at all, and RLS stays enabled with no policies as a second line of defence
 -- (service_role bypasses RLS).
 
--- New tables and functions in `public` must not become reachable through the anon key.
+-- Tables and sequences this role creates in `public` later are not handed to the anon key.
+-- (This only covers objects created by the role running the script; every object below
+-- also gets explicit grants, which is what actually locks it down.)
 alter default privileges in schema public revoke all on tables from anon, authenticated;
 alter default privileges in schema public revoke all on sequences from anon, authenticated;
-alter default privileges in schema public revoke execute on functions from public, anon, authenticated;
+alter default privileges in schema public revoke execute on functions from anon, authenticated;
 
 -- One row per Firebase user.
 create table if not exists public.user_progress (
@@ -24,7 +26,7 @@ create table if not exists public.user_progress (
 
 alter table public.user_progress enable row level security;
 
-revoke all on table public.user_progress from public, anon, authenticated;
+revoke all on table public.user_progress from public, anon, authenticated, service_role;
 grant select, insert, update, delete on table public.user_progress to service_role;
 
 -- Marks one question completed or not, atomically (no lost updates between concurrent toggles).

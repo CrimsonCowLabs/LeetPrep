@@ -227,6 +227,32 @@ describe('CompletionProvider in vercel mode, signed in', () => {
     expect(ctx.syncStatus).toBe('offline')
   })
 
+  it('keeps toggles made while the sign-in sync is still loading, and saves them after the sync', async () => {
+    const { fetchMock, server } = stubServer('vercel', ['two-sum'])
+    const real = fetchMock.getMockImplementation()!
+    let release!: () => void
+    fetchMock.mockImplementationOnce(async (url: string, init?: RequestInit) => real(url, init)) // /api/config
+    fetchMock.mockImplementationOnce(async (url: string, init?: RequestInit) => {
+      await new Promise<void>((resolve) => (release = resolve))
+      return real(url, init)
+    })
+    await renderApp()
+    expect(ctx.syncStatus).toBe('syncing')
+
+    // Before the account's progress arrives: complete one question, and un-complete one the account has.
+    await act(async () => {
+      ctx.toggleCompletion('lru-cache')
+      ctx.toggleCompletion('two-sum') // not shown yet, so this marks it...
+      ctx.toggleCompletion('two-sum') // ...and this un-marks it
+    })
+    await act(async () => release())
+
+    expect(ctx.isCompleted('two-sum')).toBe(false)
+    expect(ctx.isCompleted('lru-cache')).toBe(true)
+    expect([...server]).toEqual(['lru-cache'])
+    expect(ctx.syncStatus).toBe('synced')
+  })
+
   it('reports offline and keeps local progress when the account cannot be loaded', async () => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(['from-browser']))
     auth.user = { uid: 'alice', getIdToken: async () => 'expired-token' }
