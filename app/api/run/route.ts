@@ -9,7 +9,7 @@ import {
   type RunErrorCode,
   type RunResult,
 } from '@/lib/code-runner'
-import { MAX_CODE_LENGTH } from '@/lib/storage/code-store'
+import { MAX_CODE_LENGTH } from '@/lib/storage'
 
 // Reads mode, PISTON_URL and auth per request.
 export const dynamic = 'force-dynamic'
@@ -51,9 +51,19 @@ function toResult(stage: RunResult['stage'], s: PistonStage): RunResult {
  * Local mode: open (the app itself is only reachable by its owner). Vercel mode:
  * needs a verified Firebase ID token, like the storage routes, so it isn't an open
  * proxy to the Piston server. Either way, without `PISTON_URL` it answers 503
- * `runner_not_configured`.
+ * `runner_not_configured` (checked first: there is nothing to protect then).
  */
 export async function POST(request: Request) {
+  const pistonUrl = process.env.PISTON_URL?.trim()
+  if (!pistonUrl) {
+    return errorResponse(
+      503,
+      'The code runner is not configured on this server (no PISTON_URL), so only JavaScript and TypeScript ' +
+        'can run. Self-hosting with Docker? Start it with `docker compose --profile runner up -d`.',
+      'runner_not_configured',
+    )
+  }
+
   const user = await authenticateRequest(request)
   if ('error' in user) return errorResponse(user.status, user.error)
 
@@ -72,16 +82,6 @@ export async function POST(request: Request) {
   }
   if (code.length > MAX_CODE_LENGTH) {
     return errorResponse(413, `Code must be at most ${MAX_CODE_LENGTH} characters.`)
-  }
-
-  const pistonUrl = process.env.PISTON_URL?.trim()
-  if (!pistonUrl) {
-    return errorResponse(
-      503,
-      'The code runner is not configured on this server, so only JavaScript and TypeScript can run. ' +
-        'Self-hosting with Docker? Start it with `docker compose --profile runner up -d`.',
-      'runner_not_configured',
-    )
   }
 
   // Covers the whole exchange with Piston, body included.

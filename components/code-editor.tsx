@@ -48,8 +48,7 @@ async function runOnServer(
     const body = await res.json().catch(() => null)
     if (res.ok && body) return describeRunResult(body as RunResult)
     if (res.status === 401) return { output: `Sign in to run ${language.label} code.`, ok: false }
-    const error = (body as RunError | null)?.error ?? `The server could not run the code (HTTP ${res.status}).`
-    return { output: `${error}\n\nJavaScript and TypeScript always run in your browser.`, ok: false }
+    return { output: (body as RunError | null)?.error ?? `The server could not run the code (HTTP ${res.status}).`, ok: false }
   } catch (e) {
     if (signal.aborted) return null
     return { output: `Could not reach the server: ${e instanceof Error ? e.message : String(e)}`, ok: false }

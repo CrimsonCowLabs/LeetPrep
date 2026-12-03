@@ -213,10 +213,12 @@ describe('/api/run in vercel mode', () => {
     expect(fetchMock).toHaveBeenCalledOnce()
   })
 
-  it('still reports "not configured" to a signed-in user when PISTON_URL is unset', async () => {
+  it('reports "not configured" when PISTON_URL is unset, signed in or not', async () => {
     vi.stubEnv('PISTON_URL', '')
-    const res = await run({ language: 'python', code: 'print(1)' }, await vercel.authFor('alice'))
-    expect(res.status).toBe(503)
-    expect((await res.json()).code).toBe('runner_not_configured')
+    for (const headers of [{}, await vercel.authFor('alice')]) {
+      const res = await run({ language: 'python', code: 'print(1)' }, headers)
+      expect(res.status).toBe(503)
+      expect((await res.json()).code).toBe('runner_not_configured')
+    }
   })
 })

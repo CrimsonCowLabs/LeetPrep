@@ -48,21 +48,31 @@ services:
       - sh
       - -c
       - |
+        tries=0
         until curl -sf http://piston:2000/api/v2/runtimes > /dev/null; do
+          tries=$$((tries + 1))
+          if [ "$$tries" -gt 150 ]; then
+            echo "piston did not start within 5 minutes (it needs an x86_64 host): see 'docker compose logs piston'"
+            exit 1
+          fi
           echo "waiting for piston..."; sleep 2
         done
-        installed=$$(curl -s http://piston:2000/api/v2/runtimes)
+        packages=$$(curl -s http://piston:2000/api/v2/packages)
+        failed=0
         for pkg in $$PISTON_PACKAGES; do
           language=$${pkg%%=*}; version=$${pkg#*=}
-          if echo "$$installed" | grep -q "\"language\":\"$$language\",\"version\":\"$$version\""; then
+          if echo "$$packages" | grep -q "\"language\":\"$$language\",\"language_version\":\"$$version\",\"installed\":true"; then
             echo "$$language $$version already installed"; continue
           fi
           echo "installing $$language $$version (this can take a few minutes)..."
-          curl -s --max-time 900 -X POST -H "Content-Type: application/json" \
+          if ! curl -sS --fail-with-body --max-time 900 -X POST -H "Content-Type: application/json" \
             -d "{\"language\":\"$$language\",\"version\":\"$$version\"}" \
-            http://piston:2000/api/v2/packages
+            http://piston:2000/api/v2/packages; then
+            echo; echo "could not install $$language $$version"; failed=1
+          fi
           echo
         done
+        exit $$failed
     restart: "no"
 
 volumes:
