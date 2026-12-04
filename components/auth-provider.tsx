@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useEffect, useState, ReactNode } from 'react'
 import type { User, AuthError } from 'firebase/auth'
 import { useLeetPrepMode } from '@/components/mode-provider'
+import { clearAccountDataFromBrowser } from '@/lib/browser-import'
 
 // Firebase is loaded on demand, only in vercel mode, so local mode never initialises it.
 type FirebaseModule = typeof import('@/lib/firebase')
@@ -152,6 +153,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setError(null)
       const { auth, signOut: firebaseSignOut } = await loadFirebase()
       await firebaseSignOut(auth)
+      clearAccountDataFromBrowser()
       // Hard refresh to clear all in-memory state cleanly
       window.location.reload()
     } catch (error: unknown) {

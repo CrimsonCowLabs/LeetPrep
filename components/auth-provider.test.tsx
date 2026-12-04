@@ -5,8 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // The factory runs only when '@/lib/firebase' is actually imported, so
 // `firebaseLoaded` records whether Firebase was ever initialised.
-const { firebaseLoaded, onAuthStateChanged } = vi.hoisted(() => ({
+const { firebaseLoaded, onAuthStateChanged, firebaseSignOut } = vi.hoisted(() => ({
   firebaseLoaded: vi.fn(),
+  firebaseSignOut: vi.fn(async () => {}),
   onAuthStateChanged: vi.fn((_auth: unknown, cb: (user: null) => void) => {
     cb(null)
     return () => { }
@@ -22,7 +23,7 @@ vi.mock('@/lib/firebase', () => {
     getRedirectResult: vi.fn(() => Promise.resolve(null)),
     signInWithPopup: vi.fn(),
     signInWithRedirect: vi.fn(),
-    signOut: vi.fn(),
+    signOut: firebaseSignOut,
   }
 })
 
@@ -32,10 +33,12 @@ import { AuthProvider, useAuth } from './auth-provider'
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 let snapshot: { mode: string | null; loading: boolean } | null = null
+let authContext: ReturnType<typeof useAuth>
 
 function Probe() {
   const { mode } = useLeetPrepMode()
-  const { loading } = useAuth()
+  authContext = useAuth()
+  const { loading } = authContext
   snapshot = { mode, loading }
   return null
 }
@@ -93,5 +96,44 @@ describe('AuthProvider', () => {
     await renderApp()
     expect(snapshot).toEqual({ mode: 'vercel', loading: false })
     expect(onAuthStateChanged).toHaveBeenCalled()
+  })
+
+  describe('signing out in vercel mode', () => {
+    const ACCOUNT_DATA = {
+      'completed-questions-v1': JSON.stringify(['two-sum']),
+      'saved-code-v1': JSON.stringify({ 'two-sum': { language: 'python', code: 'print(1)' } }),
+    }
+    let reload: ReturnType<typeof vi.fn>
+
+    beforeEach(() => {
+      localStorage.clear()
+      for (const [key, value] of Object.entries(ACCOUNT_DATA)) localStorage.setItem(key, value)
+      reload = vi.fn()
+      vi.stubGlobal('location', { ...window.location, reload })
+    })
+
+    it("leaves no progress or code from the account in this browser's storage", async () => {
+      stubConfig('vercel')
+      await renderApp()
+      await act(async () => authContext.signOut())
+
+      expect(firebaseSignOut).toHaveBeenCalled()
+      expect(localStorage.getItem('completed-questions-v1')).toBeNull()
+      expect(localStorage.getItem('saved-code-v1')).toBeNull()
+      expect(reload).toHaveBeenCalled()
+    })
+
+    it('keeps the data when sign-out fails', async () => {
+      stubConfig('vercel')
+      firebaseSignOut.mockRejectedValueOnce(new Error('network'))
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+      await renderApp()
+      await act(async () => authContext.signOut())
+      consoleError.mockRestore()
+
+      expect(localStorage.getItem('completed-questions-v1')).toBe(ACCOUNT_DATA['completed-questions-v1'])
+      expect(localStorage.getItem('saved-code-v1')).toBe(ACCOUNT_DATA['saved-code-v1'])
+      expect(reload).not.toHaveBeenCalled()
+    })
   })
 })

@@ -42,6 +42,15 @@ export function readBrowserData(): BrowserData | null {
   return { completed, savedCode }
 }
 
+/**
+ * Vercel mode, on sign-out: removes this browser's progress and code, which by then hold
+ * the signed-in account's, so the next person to use this browser (or sign in) never sees them.
+ */
+export function clearAccountDataFromBrowser(): void {
+  localStorage.removeItem(PROGRESS_KEY)
+  localStorage.removeItem(CODE_KEY)
+}
+
 async function postImport(data: BrowserData): Promise<void> {
   const res = await fetch('/api/import', {
     method: 'POST',

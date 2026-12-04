@@ -11,6 +11,11 @@ const STORAGE_KEY = 'saved-code-v1'
 interface SavedCodeEntry {
   language: string
   code: string
+  /**
+   * Vercel mode, this browser's copy only: the code is the editor's untouched starter
+   * template, so signing in never lets it replace code saved on the account.
+   */
+  template?: true
 }
 
 type SyncStatus = 'local' | 'syncing' | 'synced' | 'offline'
@@ -28,7 +33,7 @@ async function saveCodeToServer(user: ApiUser | null, questionId: string, entry:
   const res = await fetch('/api/code', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', ...(await apiAuthHeaders(user)) },
-    body: JSON.stringify({ questionId, ...entry }),
+    body: JSON.stringify({ questionId, language: entry.language, code: entry.code }),
     cache: 'no-store',
   })
   if (!res.ok) throw new Error(`/api/code responded ${res.status}`)
@@ -36,6 +41,39 @@ async function saveCodeToServer(user: ApiUser | null, questionId: string, entry:
 
 const sameEntry = (a: SavedCodeEntry | undefined, b: SavedCodeEntry) =>
   a !== undefined && a.language === b.language && a.code === b.code
+
+/** This browser's saved code, keeping the `template` marks that `readBrowserData` drops. */
+function readBrowserCode(): Record<string, SavedCodeEntry> {
+  const browserCode: Record<string, SavedCodeEntry> = { ...readBrowserData()?.savedCode }
+  try {
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}')
+    for (const questionId of Object.keys(browserCode)) {
+      if (stored?.[questionId]?.template === true) browserCode[questionId] = { ...browserCode[questionId], template: true }
+    }
+  } catch {
+    // Unreadable marks: treat the code as edits, as before.
+  }
+  return browserCode
+}
+
+/**
+ * Vercel mode, on sign-in: this browser's code wins over the account's (it holds the
+ * latest edits), except an untouched template, which never replaces the account's code.
+ * Returns the merged code and the browser entries the account still needs.
+ */
+function mergeCodeOnSignIn(
+  accountCode: Record<string, SavedCodeEntry>,
+  browserCode: Record<string, SavedCodeEntry>,
+): { merged: Record<string, SavedCodeEntry>; toSend: [string, SavedCodeEntry][] } {
+  const merged = { ...accountCode }
+  const toSend: [string, SavedCodeEntry][] = []
+  for (const [questionId, entry] of Object.entries(browserCode)) {
+    if (entry.template && accountCode[questionId]) continue
+    merged[questionId] = entry
+    if (!sameEntry(accountCode[questionId], entry)) toSend.push([questionId, entry])
+  }
+  return { merged, toSend }
+}
 
 export function useSavedCode() {
   const [savedCodeMap, setSavedCodeMap] = useState<Record<string, SavedCodeEntry>>({})
@@ -52,6 +90,8 @@ export function useSavedCode() {
   // Questions whose latest write failed; status stays offline until each is saved again.
   const failedRef = useRef(new Set<string>())
   const writeChainRef = useRef<Promise<void>>(Promise.resolve())
+  // Vercel mode: the account whose code this hook (and this browser) holds, if any.
+  const accountUidRef = useRef<string | null>(null)
 
   // Load from the server in local mode, otherwise from localStorage
   useEffect(() => {
@@ -99,30 +139,37 @@ export function useSavedCode() {
     // Wait for /api/config so this runs once; local mode has no login (code lives on the server).
     if (mode === null || mode === 'local') return
 
-    if (!user) {
-      setSyncStatus('local')
-      return
-    }
-
     // Nothing is sent for this account until its code has been loaded (see saveCodeOnServer).
     serverLoadedRef.current = false
     sentRef.current = {}
     failedRef.current.clear()
+
+    // Signed out (or switched account): the previous account's code leaves this browser,
+    // so it is neither shown signed out nor merged into the next account.
+    const previousUid = accountUidRef.current
+    accountUidRef.current = user?.uid ?? null
+    if (previousUid !== null && previousUid !== accountUidRef.current) {
+      localStorage.removeItem(STORAGE_KEY)
+      setSavedCodeMap({})
+    }
+
+    if (!user) {
+      setSyncStatus('local')
+      return
+    }
 
     let cancelled = false
     const syncWithAccount = async () => {
       setSyncStatus('syncing')
       try {
         const cloudCode = await loadCodeFromServer(user)
-        // Local takes precedence (most recent edits): send what the account doesn't have yet.
-        const localCode = readBrowserData()?.savedCode ?? {}
-        for (const [questionId, entry] of Object.entries(localCode)) {
+        const { merged, toSend } = mergeCodeOnSignIn(cloudCode, readBrowserCode())
+        for (const [questionId, entry] of toSend) {
           if (cancelled) return
-          if (!sameEntry(cloudCode[questionId], entry)) await saveCodeToServer(user, questionId, entry)
+          await saveCodeToServer(user, questionId, entry)
         }
         if (cancelled) return
 
-        const merged = { ...cloudCode, ...localCode }
         sentRef.current = { ...merged }
         serverLoadedRef.current = true
         setSavedCodeMap(merged)
@@ -164,18 +211,20 @@ export function useSavedCode() {
     })
   }, [])
 
-  const saveCode = useCallback((questionId: string, language: string, code: string) => {
+  /** `template`: the code is the editor's untouched starter template (only vercel mode uses this). */
+  const saveCode = useCallback((questionId: string, language: string, code: string, options: { template?: boolean } = {}) => {
     if (mode === null) return // not loaded yet: the editor only has its template, and we don't know where to save
     if (mode === 'local') return saveCodeOnServer(questionId, { language, code }, null)
 
     // Vercel mode: this browser keeps a copy; once signed in and synced, the account gets it too.
     // (Edits made before the sign-in sync finishes are in localStorage, which that sync sends.)
+    const entry: SavedCodeEntry = options.template ? { language, code, template: true } : { language, code }
     setSavedCodeMap(prev => {
-      const updated = { ...prev, [questionId]: { language, code } }
+      const updated = { ...prev, [questionId]: entry }
       localStorage.setItem(STORAGE_KEY, JSON.stringify(updated))
       return updated
     })
-    if (user) saveCodeOnServer(questionId, { language, code }, user)
+    if (user) saveCodeOnServer(questionId, entry, user)
   }, [user, mode, saveCodeOnServer])
 
   const getSavedCode = useCallback((questionId: string): SavedCodeEntry | null => {

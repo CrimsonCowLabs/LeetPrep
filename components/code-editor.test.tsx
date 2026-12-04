@@ -134,6 +134,16 @@ describe('CodeEditor in vercel mode', () => {
     })
     expect(fetchMock).not.toHaveBeenCalledWith('/api/code', expect.anything())
   })
+
+  it('marks an untouched template it autosaves as a template', async () => {
+    stubCodeServer('vercel')
+    await renderEditor('Two Sum')
+
+    await wait(AUTOSAVE_MS)
+    expect(JSON.parse(localStorage.getItem('saved-code-v1')!)).toEqual({
+      'Two Sum': { language: 'javascript', code: JS_TEMPLATE, template: true },
+    })
+  })
 })
 
 describe('CodeEditor running code', () => {

@@ -253,6 +253,52 @@ describe('CompletionProvider in vercel mode, signed in', () => {
     expect(ctx.syncStatus).toBe('synced')
   })
 
+  it("forgets the account's progress, in memory and in this browser, on sign-out", async () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(['from-browser']))
+    stubServer('vercel', ['from-account'])
+    await renderApp()
+    expect(ctx.isCompleted('from-account')).toBe(true)
+
+    auth.user = null
+    await renderApp()
+    expect(ctx.isCompleted('from-account')).toBe(false)
+    expect(ctx.isCompleted('from-browser')).toBe(false)
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull()
+    expect(ctx.syncStatus).toBe('local')
+
+    // Working on signed out keeps only what is done from now on.
+    await act(async () => ctx.toggleCompletion('two-sum'))
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toEqual(['two-sum'])
+  })
+
+  it("does not carry one account's progress into the next account to sign in", async () => {
+    const { server } = stubServer('vercel', ['from-alice'])
+    await renderApp()
+
+    auth.user = null
+    await renderApp()
+    server.clear() // bob's account is empty
+    auth.user = { uid: 'bob', getIdToken: async () => ALICE_TOKEN }
+    await renderApp()
+
+    expect(ctx.syncStatus).toBe('synced')
+    expect(ctx.isCompleted('from-alice')).toBe(false)
+    expect(server.size).toBe(0)
+  })
+
+  it("drops the previous account's progress when a different account signs in directly", async () => {
+    const { server } = stubServer('vercel', ['from-alice'])
+    await renderApp()
+
+    server.clear()
+    auth.user = { uid: 'bob', getIdToken: async () => ALICE_TOKEN }
+    await renderApp()
+
+    expect(ctx.isCompleted('from-alice')).toBe(false)
+    expect(server.size).toBe(0)
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toEqual([])
+  })
+
   it('reports offline and keeps local progress when the account cannot be loaded', async () => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(['from-browser']))
     auth.user = { uid: 'alice', getIdToken: async () => 'expired-token' }

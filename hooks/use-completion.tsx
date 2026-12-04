@@ -132,11 +132,23 @@ export function CompletionProvider({ children }: { children: ReactNode }) {
   const writeChainRef = useRef<Promise<void>>(Promise.resolve())
   // Vercel mode: changes made while the sign-in sync runs, re-applied over its merged result.
   const changedDuringSyncRef = useRef<{ reset: boolean; toggled: Map<string, boolean> } | null>(null)
+  // Vercel mode: the account whose progress this provider (and this browser) holds, if any.
+  const accountUidRef = useRef<string | null>(null)
 
   // Vercel mode: when a user signs in, merge this browser's progress with their account's.
   useEffect(() => {
     // Wait for /api/config so this runs once; local mode has no login (progress lives on the server).
     if (mode === null || mode === 'local') return
+
+    // Signed out (or switched account): the previous account's progress leaves this browser,
+    // so it is neither shown signed out nor merged into the next account.
+    const previousUid = accountUidRef.current
+    accountUidRef.current = user?.uid ?? null
+    if (previousUid !== null && previousUid !== accountUidRef.current) {
+      localStorage.removeItem(STORAGE_KEY)
+      completedRef.current = new Set()
+      setCompleted(completedRef.current)
+    }
 
     if (!user) {
       setSyncStatus('local')

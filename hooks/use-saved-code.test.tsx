@@ -199,6 +199,91 @@ describe('useSavedCode in vercel mode, signed in', () => {
     expect(puts()).toHaveLength(1) // unchanged code isn't sent again
   })
 
+  it("forgets the account's code, in memory and in this browser, on sign-out", async () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ 'two-sum': { language: 'python', code: 'mine' } }))
+    stubCodeServer('vercel', { 'lru-cache': { language: 'go', code: 'account' } })
+    await renderApp()
+    expect(ctx.getSavedCode('lru-cache')).toEqual({ language: 'go', code: 'account' })
+
+    auth.user = null
+    await renderApp()
+    expect(ctx.getSavedCode('lru-cache')).toBeNull()
+    expect(ctx.getSavedCode('two-sum')).toBeNull()
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull()
+    expect(ctx.syncStatus).toBe('local')
+
+    // Working on signed out keeps only what is saved from now on.
+    await act(async () => ctx.saveCode('valid-sudoku', 'python', 'after'))
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toEqual({ 'valid-sudoku': { language: 'python', code: 'after' } })
+  })
+
+  it("does not carry one account's code into the next account to sign in", async () => {
+    const { server } = stubCodeServer('vercel', { 'lru-cache': { language: 'go', code: 'alice' } })
+    await renderApp()
+
+    auth.user = null
+    await renderApp()
+    for (const key of Object.keys(server)) delete server[key] // bob's account is empty
+    auth.user = { uid: 'bob', getIdToken: async () => STUB_ID_TOKEN }
+    await renderApp()
+
+    expect(ctx.getSavedCode('lru-cache')).toBeNull()
+    expect(server).toEqual({})
+  })
+
+  it('drops the previous account\'s code when a different account signs in directly', async () => {
+    const { server } = stubCodeServer('vercel', { 'lru-cache': { language: 'go', code: 'alice' } })
+    await renderApp()
+
+    for (const key of Object.keys(server)) delete server[key]
+    auth.user = { uid: 'bob', getIdToken: async () => STUB_ID_TOKEN }
+    await renderApp()
+
+    expect(ctx.getSavedCode('lru-cache')).toBeNull()
+    expect(server).toEqual({})
+    expect(localStorage.getItem(STORAGE_KEY)).toBe('{}')
+  })
+
+  it("never lets an untouched template overwrite the account's code on sign-in", async () => {
+    auth.user = null
+    stubCodeServer('vercel', { 'two-sum': { language: 'python', code: 'account solution' } })
+    await renderApp()
+    // Signed out, the editor opens two questions and autosaves their templates.
+    await act(async () => {
+      ctx.saveCode('two-sum', 'python', '# template', { template: true })
+      ctx.saveCode('lru-cache', 'go', '// template', { template: true })
+    })
+
+    auth.user = { uid: 'alice', getIdToken: async () => STUB_ID_TOKEN }
+    const { server, puts } = stubCodeServer('vercel', { 'two-sum': { language: 'python', code: 'account solution' } })
+    await renderApp()
+
+    expect(ctx.syncStatus).toBe('synced')
+    expect(ctx.getSavedCode('two-sum')).toEqual({ language: 'python', code: 'account solution' })
+    expect(server['two-sum']).toEqual({ language: 'python', code: 'account solution' })
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)['two-sum']).toEqual({ language: 'python', code: 'account solution' })
+    // A template for a question the account has no code for stays, as before.
+    expect(ctx.getSavedCode('lru-cache')).toMatchObject({ language: 'go', code: '// template' })
+    expect(puts().map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
+      { questionId: 'lru-cache', language: 'go', code: '// template' },
+    ])
+  })
+
+  it('still lets edited code overwrite the account on sign-in, even if it was a template earlier', async () => {
+    auth.user = null
+    stubCodeServer('vercel')
+    await renderApp()
+    await act(async () => ctx.saveCode('two-sum', 'python', '# template', { template: true }))
+    await act(async () => ctx.saveCode('two-sum', 'python', 'my edit'))
+
+    auth.user = { uid: 'alice', getIdToken: async () => STUB_ID_TOKEN }
+    const { server } = stubCodeServer('vercel', { 'two-sum': { language: 'python', code: 'account solution' } })
+    await renderApp()
+
+    expect(ctx.getSavedCode('two-sum')).toEqual({ language: 'python', code: 'my edit' })
+    expect(server['two-sum']).toEqual({ language: 'python', code: 'my edit' })
+  })
+
   it('reports offline and keeps code in this browser when the account rejects the token', async () => {
     auth.user = { uid: 'alice', getIdToken: async () => 'expired-token' }
     const { puts } = stubCodeServer('vercel', { 'two-sum': { language: 'go', code: 'account' } })

@@ -84,14 +84,16 @@ export function CodeEditor({ questionTitle, problemSlug }: CodeEditorProps) {
   const [expanded, setExpanded] = useState(false)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  // Auto-save with debounce
+  // Auto-save with debounce. An untouched template is marked, so signing in never lets it
+  // replace code saved on the account (vercel mode).
+  const isTemplate = code === getTemplate(language.id)
   useEffect(() => {
     if (saveTimer.current) clearTimeout(saveTimer.current)
     saveTimer.current = setTimeout(() => {
-      saveCode(questionId, language.id, code)
+      saveCode(questionId, language.id, code, { template: isTemplate })
     }, 1500)
     return () => { if (saveTimer.current) clearTimeout(saveTimer.current) }
-  }, [code, language.id, questionId, saveCode])
+  }, [code, language.id, questionId, saveCode, isTemplate])
 
   // Local mode: when leaving a question or closing the editor, save edits still inside the debounce.
   // The ref is updated in an effect, so a cleanup sees the previous question's committed code.
@@ -205,7 +207,7 @@ export function CodeEditor({ questionTitle, problemSlug }: CodeEditorProps) {
     setCode(t)
     setOutput('')
     setStatus('idle')
-    saveCode(questionId, language.id, t)
+    saveCode(questionId, language.id, t, { template: true })
   }
 
   return (
