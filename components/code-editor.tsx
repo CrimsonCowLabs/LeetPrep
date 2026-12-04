@@ -158,9 +158,31 @@ export function CodeEditor({ questionTitle, problemSlug }: CodeEditorProps) {
       return
     }
 
+    let source = code
+    if (language.id === 'typescript') {
+      // Loaded on first use so the transpiler stays out of the editor's initial bundle.
+      let transpileTypeScript
+      try {
+        ({ transpileTypeScript } = await import('@/lib/js-runner/transpile'))
+      } catch (e) {
+        if (controller.signal.aborted) return
+        setOutput(`Could not load the TypeScript compiler: ${e instanceof Error ? e.message : String(e)}`)
+        setStatus('error')
+        return
+      }
+      if (controller.signal.aborted) return
+      const transpiled = transpileTypeScript(code)
+      if (!transpiled.ok) {
+        setOutput(transpiled.error)
+        setStatus('error')
+        return
+      }
+      source = transpiled.code
+    }
+
     let result
     try {
-      result = await runJavaScript(code, { signal: controller.signal })
+      result = await runJavaScript(source, { signal: controller.signal })
     } catch (e) {
       setOutput(`Could not start the sandbox: ${e instanceof Error ? e.message : String(e)}`)
       setStatus('error')

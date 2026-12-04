@@ -180,6 +180,30 @@ describe('CodeEditor running code', () => {
     expect(runButton.disabled).toBe(false)
   })
 
+  async function runTypeScript(code: string) {
+    stubCodeServer('local', { 'Two Sum': { language: 'typescript', code: '' } })
+    runJavaScript.mockResolvedValue({ status: 'success', output: ['1'] })
+    await renderEditor('Two Sum')
+    await type(code)
+    const runButton = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('Run'))!
+    await act(async () => runButton.click())
+    await vi.waitFor(() => expect(container.querySelector('pre')?.textContent).toBeTruthy())
+    return container.querySelector('pre')?.textContent
+  }
+
+  it('transpiles TypeScript to JavaScript before running it in the sandbox', async () => {
+    expect(await runTypeScript('const n: number = 1\nconsole.log(n)')).toBe('1')
+    expect(editor.language).toBe('typescript')
+    expect(runJavaScript).toHaveBeenCalledWith('const n = 1\nconsole.log(n)', expect.objectContaining({ signal: expect.any(AbortSignal) }))
+    expect(container.textContent).toContain('Executed')
+  })
+
+  it('reports a TypeScript syntax error without running the code', async () => {
+    expect(await runTypeScript('const n: number = ;')).toBe('SyntaxError: Unexpected token (line 1, column 19)')
+    expect(runJavaScript).not.toHaveBeenCalled()
+    expect(container.textContent).toContain('Error')
+  })
+
   it('cancels a run in progress when switching question', async () => {
     stubCodeServer('vercel')
     let signal: AbortSignal | undefined
