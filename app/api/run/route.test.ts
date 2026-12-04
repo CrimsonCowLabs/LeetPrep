@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MAX_CODE_LENGTH } from '@/lib/storage'
 import { setUpVercelMode } from '@/test/vercel-mode'
 import { COMPILE_TIMEOUT_MS, RUN_TIMEOUT_MS } from '@/lib/code-runner'
+import { LANGUAGES } from '@/lib/languages'
 import { POST } from './route'
 
 vi.mock('@/lib/auth/firebase-token', async (importOriginal) =>
@@ -168,6 +169,24 @@ describe('/api/run', () => {
     const res = await run({ language: 'python', code: 'print(1)' })
     expect(res.status).toBe(502)
     expect((await res.json()).code).toBe('runner_error')
+  })
+
+  // Guards the editor's language picker: every language it offers must have somewhere to run.
+  describe.each(LANGUAGES.map(language => [language.id, language] as const))('editor language %s', (_id, language) => {
+    const { runsIn } = language
+    if (runsIn === 'browser') {
+      it('runs in the browser sandbox, so the route refuses it', async () => {
+        // The editor's in-browser runner only knows JavaScript and TypeScript.
+        expect(['javascript', 'typescript']).toContain(language.id)
+        expect((await run({ language: language.id, code: language.template })).status).toBe(400)
+        expect(fetchMock).not.toHaveBeenCalled()
+      })
+    } else {
+      it(`is accepted and sent to Piston as ${runsIn.piston}`, async () => {
+        expect((await run({ language: language.id, code: language.template })).status).toBe(200)
+        expect(JSON.parse(fetchMock.mock.calls[0][1].body).language).toBe(runsIn.piston)
+      })
+    }
   })
 
   describe('validation', () => {

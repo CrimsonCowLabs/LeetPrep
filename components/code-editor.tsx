@@ -11,22 +11,10 @@ import { runJavaScript } from '@/lib/js-runner/runner'
 import { useAuth } from '@/components/auth-provider'
 import { apiAuthHeaders, type ApiUser } from '@/lib/api-auth'
 import { describeRunResult, type RunError, type RunResult } from '@/lib/code-runner'
+import { LANGUAGES } from '@/lib/languages'
 import { cn } from '@/lib/utils'
 
 const MonacoEditor = dynamic(() => import('@monaco-editor/react'), { ssr: false })
-
-const BROWSER_LANGS = ['javascript', 'typescript']
-
-const LANGUAGES = [
-  { id: 'javascript', label: 'JavaScript', version: '18.15.0', template: `function solution() {\n  // Write your code here\n  return null;\n}\n\nconsole.log(solution());` },
-  { id: 'python', label: 'Python', version: '3.10.0', template: `def solution():\n    # Write your code here\n    pass\n\nprint(solution())` },
-  { id: 'java', label: 'Java', version: '15.0.2', template: `public class Main {\n    public static void main(String[] args) {\n        System.out.println(solution());\n    }\n    \n    public static Object solution() {\n        // Write your code here\n        return null;\n    }\n}` },
-  { id: 'cpp', label: 'C++', version: '10.2.0', template: `#include <iostream>\nusing namespace std;\n\nint main() {\n    cout << solution() << endl;\n    return 0;\n}\n\nauto solution() {\n    // Write your code here\n    return nullptr;\n}` },
-  { id: 'typescript', label: 'TypeScript', version: '5.0.3', template: `function solution(): any {\n  // Write your code here\n  return null;\n}\n\nconsole.log(solution());` },
-  { id: 'go', label: 'Go', version: '1.16.0', template: `package main\n\nimport "fmt"\n\nfunc main() {\n    fmt.Println(solution())\n}\n\nfunc solution() interface{} {\n    // Write your code here\n    return nil\n}` },
-  { id: 'rust', label: 'Rust', version: '1.68.2', template: `fn main() {\n    println!("{:?}", solution());\n}\n\nfn solution() -> Option<i32> {\n    // Write your code here\n    None\n}` },
-  { id: 'ruby', label: 'Ruby', version: '3.2.1', template: `def solution()\n  # Write your code here\n  nil\nend\n\nputs solution()` },
-]
 
 /**
  * Runs non-JS code through the server (`POST /api/run`, which forwards to Piston).
@@ -152,7 +140,7 @@ export function CodeEditor({ questionTitle, problemSlug }: CodeEditorProps) {
     const controller = new AbortController()
     runController.current = controller
 
-    if (!BROWSER_LANGS.includes(language.id)) {
+    if (language.runsIn !== 'browser') {
       const finished = await runOnServer(language, code, user, controller.signal)
       if (!finished) return
       setOutput(finished.output)
@@ -237,7 +225,7 @@ export function CodeEditor({ questionTitle, problemSlug }: CodeEditorProps) {
           >
             {LANGUAGES.map(l => (
               <option key={l.id} value={l.id}>
-                {l.label}{BROWSER_LANGS.includes(l.id) ? '' : ' ⚡'}
+                {l.label}{l.runsIn === 'browser' ? '' : ' ⚡'}
               </option>
             ))}
           </select>

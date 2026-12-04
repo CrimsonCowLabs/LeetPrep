@@ -1,18 +1,9 @@
 /**
  * Running code that the browser sandbox can't (anything but JavaScript/TypeScript):
  * the browser posts it to `POST /api/run`, which forwards it to a Piston server at
- * the server-only `PISTON_URL`. Shared by the route and the editor.
+ * the server-only `PISTON_URL`. Shared by the route and the editor. Which languages
+ * go there is in `lib/languages`.
  */
-
-/** Editor language id → Piston language name, for every language `/api/run` accepts. */
-export const PISTON_LANGUAGES: Readonly<Record<string, string>> = {
-  python: 'python',
-  java: 'java',
-  cpp: 'c++',
-  go: 'go',
-  rust: 'rust',
-  ruby: 'ruby',
-}
 
 /** Wall-time limit Piston enforces on the run stage (Piston's default maximum). */
 export const RUN_TIMEOUT_MS = 3_000

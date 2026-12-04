@@ -2,13 +2,13 @@ import { NextResponse } from 'next/server'
 import { authenticateRequest } from '@/lib/auth/request-user'
 import {
   COMPILE_TIMEOUT_MS,
-  PISTON_LANGUAGES,
   PISTON_REQUEST_TIMEOUT_MS,
   RUN_TIMEOUT_MS,
   type RunError,
   type RunErrorCode,
   type RunResult,
 } from '@/lib/code-runner'
+import { PISTON_LANGUAGES } from '@/lib/languages'
 import { MAX_CODE_LENGTH } from '@/lib/storage'
 
 // Reads mode, PISTON_URL and auth per request.
