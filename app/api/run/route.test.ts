@@ -172,21 +172,19 @@ describe('/api/run', () => {
   })
 
   // Guards the editor's language picker: every language it offers must have somewhere to run.
-  describe.each(LANGUAGES.map(language => [language.id, language] as const))('editor language %s', (_id, language) => {
-    const { runsIn } = language
-    if (runsIn === 'browser') {
-      it('runs in the browser sandbox, so the route refuses it', async () => {
-        // The editor's in-browser runner only knows JavaScript and TypeScript.
-        expect(['javascript', 'typescript']).toContain(language.id)
-        expect((await run({ language: language.id, code: language.template })).status).toBe(400)
-        expect(fetchMock).not.toHaveBeenCalled()
-      })
-    } else {
-      it(`is accepted and sent to Piston as ${runsIn.piston}`, async () => {
-        expect((await run({ language: language.id, code: language.template })).status).toBe(200)
-        expect(JSON.parse(fetchMock.mock.calls[0][1].body).language).toBe(runsIn.piston)
-      })
-    }
+  const inBrowser = LANGUAGES.filter(l => l.runsIn === 'browser').map(l => [l.id, l.template])
+  const onPiston = LANGUAGES.flatMap(l => (l.runsIn === 'browser' ? [] : [[l.id, l.runsIn.piston, l.template]]))
+
+  it.each(inBrowser)('leaves editor language %s to the browser sandbox', async (id, template) => {
+    // The editor's in-browser runner only knows JavaScript and TypeScript.
+    expect(['javascript', 'typescript']).toContain(id)
+    expect((await run({ language: id, code: template })).status).toBe(400)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it.each(onPiston)('accepts editor language %s and sends it to Piston as %s', async (id, piston, template) => {
+    expect((await run({ language: id, code: template })).status).toBe(200)
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).language).toBe(piston)
   })
 
   describe('validation', () => {
