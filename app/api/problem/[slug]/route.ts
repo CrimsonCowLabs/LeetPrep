@@ -71,8 +71,14 @@ export async function GET(
     }
 
     const question = data.data?.question || null
+    if (!question) {
+      // LeetCode answers an unknown slug with `question: null`; anything else without one is an upstream failure.
+      return res.ok
+        ? NextResponse.json({ error: 'Problem not found' }, { status: 404 })
+        : NextResponse.json({ error: 'Failed to fetch problem' }, { status: 502 })
+    }
     // Only a successful, found problem is cached; errors and misses are asked again next time.
-    if (cache && res.ok && question && typeof question === 'object') {
+    if (cache && res.ok && typeof question === 'object') {
       // A failed write only costs the cache; still serve the problem just fetched.
       await cache.set(slug, question).catch(error => console.error('Failed to cache problem', slug, error))
     }

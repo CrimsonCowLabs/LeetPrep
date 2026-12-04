@@ -57,6 +57,23 @@ describe('GET /api/problem/[slug]', () => {
     const body = JSON.parse(fetchMock.mock.calls[0][1].body)
     expect(body.variables).toEqual({ titleSlug: 'two-sum' })
   })
+
+  it('answers 404 when LeetCode does not know the slug', async () => {
+    fetchMock.mockResolvedValue(Response.json({ data: { question: null } }))
+
+    const res = await get('no-such-problem')
+
+    expect(res.status).toBe(404)
+    expect(await res.json()).toEqual({ error: 'Problem not found' })
+  })
+
+  it('answers 502, not 404, when LeetCode fails without a question', async () => {
+    fetchMock.mockResolvedValue(Response.json({ data: { question: null } }, { status: 500 }))
+
+    const res = await get('two-sum')
+
+    expect(res.status).toBe(502)
+  })
 })
 
 describe('GET /api/problem/[slug] in vercel mode', () => {
@@ -131,7 +148,7 @@ describe('GET /api/problem/[slug] in local mode', () => {
 
   it('does not cache a problem LeetCode reports as missing', async () => {
     fetchMock.mockResolvedValueOnce(Response.json({ data: { question: null } }))
-    expect(await (await get('two-sum')).json()).toBeNull()
+    expect((await get('two-sum')).status).toBe(404)
 
     fetchMock.mockResolvedValueOnce(Response.json({ data: { question } }))
     expect(await (await get('two-sum')).json()).toEqual(question)

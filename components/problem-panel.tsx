@@ -40,7 +40,11 @@ export function ProblemPanel({ leetcodeSlug, difficulty }: ProblemPanelProps) {
     setShowHints(false)
 
     fetch(`/api/problem/${leetcodeSlug}`)
-      .then(r => r.json())
+      .then(r => {
+        // LeetCode doesn't know this slug: say so, rather than reporting a failure.
+        if (r.status === 404) return { error: 'Problem not found' }
+        return r.json()
+      })
       .then(d => {
         if (d.error) {
           setError(d.error)
