@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { getStarterCode } from '@/lib/starter-code'
 import { transpileTypeScript } from './transpile'
 
 // Runs transpiled code the way the sandbox does (as a function body with an injected console)
@@ -75,5 +76,24 @@ console.log(new Box(7).get())
     const result = transpileTypeScript(`function f(x: number {\n}`)
     expect(result.ok).toBe(false)
     if (!result.ok) expect(result.error).toMatch(/^SyntaxError: .*line 1/)
+  })
+
+  it.each(['maximum-depth-of-binary-tree', 'reverse-linked-list', 'same-tree'])(
+    'transpiles the generated TypeScript starter for %s into runnable code',
+    (slug) => {
+      expect(() => run(transpiled(getStarterCode(slug, 'typescript')))).not.toThrow()
+    },
+  )
+
+  it('reports namespaces as unsupported instead of silently dropping them', () => {
+    const result = transpileTypeScript(`const a = 1\nexport namespace Util {\n  export const two = 2\n}\nconsole.log(Util.two)`)
+    expect(result).toEqual({
+      ok: false,
+      error: 'TypeScript namespaces are not supported here (line 2); use an object or a class instead.',
+    })
+  })
+
+  it('still allows declare namespace, which has no runtime code', () => {
+    expect(run(transpiled(`declare namespace Env { const debug: boolean }\nconsole.log('ok')`))).toEqual(['ok'])
   })
 })
