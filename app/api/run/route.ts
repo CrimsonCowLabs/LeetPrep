@@ -17,6 +17,11 @@ export const runtime = 'nodejs'
 
 const NO_STORE = { 'Cache-Control': 'no-store' }
 
+/** How every "the runner can't be used" message ends. */
+const ONLY_JS_RUNS =
+  'so only JavaScript and TypeScript can run. Self-hosting with Docker? Start it with ' +
+  '`docker compose --profile runner up -d`.'
+
 const errorResponse = (status: number, error: string, code?: RunErrorCode) =>
   NextResponse.json<RunError>(code ? { error, code } : { error }, { status, headers: NO_STORE })
 
@@ -30,6 +35,17 @@ interface PistonStage {
 }
 
 const isStage = (value: unknown): value is PistonStage => typeof value === 'object' && value !== null
+
+/**
+ * Whether a failed `fetch` failed because the URL's host name doesn't resolve (as
+ * opposed to resolving to something that doesn't answer). Node's fetch throws a
+ * `TypeError` whose `cause` is the system error. EAI_AGAIN counts too: Docker's DNS
+ * can answer that for an unknown name when the host's own resolvers are unreachable.
+ */
+function isUnresolvedHost(error: unknown): boolean {
+  const code = (error as { cause?: { code?: unknown } } | null)?.cause?.code
+  return code === 'ENOTFOUND' || code === 'EAI_AGAIN'
+}
 
 function toResult(stage: RunResult['stage'], s: PistonStage): RunResult {
   return {
@@ -52,17 +68,22 @@ function toResult(stage: RunResult['stage'], s: PistonStage): RunResult {
  * needs a verified Firebase ID token, like the storage routes, so it isn't an open
  * proxy to the Piston server. Either way, without `PISTON_URL` it answers 503
  * `runner_not_configured` (checked first: there is nothing to protect then).
+ *
+ * `PISTON_OPTIONAL=1` says the runner may not be deployed at all: if `PISTON_URL`'s
+ * host name doesn't resolve, that is also `runner_not_configured` rather than
+ * `runner_unavailable`. docker-compose.yml sets it, because it always sets
+ * `PISTON_URL` but the `piston` service only exists with the `runner` profile.
  */
 export async function POST(request: Request) {
   const pistonUrl = process.env.PISTON_URL?.trim()
   if (!pistonUrl) {
     return errorResponse(
       503,
-      'The code runner is not configured on this server (no PISTON_URL), so only JavaScript and TypeScript ' +
-        'can run. Self-hosting with Docker? Start it with `docker compose --profile runner up -d`.',
+      `The code runner is not configured on this server (no PISTON_URL), ${ONLY_JS_RUNS}`,
       'runner_not_configured',
     )
   }
+  const pistonOptional = process.env.PISTON_OPTIONAL?.trim() === '1'
 
   const user = await authenticateRequest(request)
   if ('error' in user) return errorResponse(user.status, user.error)
@@ -118,11 +139,19 @@ export async function POST(request: Request) {
         'runner_timeout',
       )
     }
+    if (pistonOptional && isUnresolvedHost(error)) {
+      const host = new URL(pistonUrl).hostname
+      console.warn(`Code runner not configured: ${host} (from PISTON_URL) does not resolve and PISTON_OPTIONAL=1`)
+      return errorResponse(
+        503,
+        `The code runner is not configured: its host (${host}) could not be resolved, ${ONLY_JS_RUNS}`,
+        'runner_not_configured',
+      )
+    }
     console.error(`Could not reach the code runner at ${pistonUrl}`, error)
     return errorResponse(
       503,
-      'The code runner is not reachable (not running, or not configured), so only JavaScript and ' +
-        'TypeScript can run. Self-hosting with Docker? Start it with `docker compose --profile runner up -d`.',
+      `The code runner is not reachable (not running, or not configured), ${ONLY_JS_RUNS}`,
       'runner_unavailable',
     )
   } finally {

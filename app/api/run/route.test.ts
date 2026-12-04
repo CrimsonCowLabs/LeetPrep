@@ -30,6 +30,10 @@ const pistonResult = (run: object, compile?: object) =>
     headers: { 'Content-Type': 'application/json' },
   })
 
+/** What Node's fetch throws when it can't connect: the system error (with its `code`) is the cause. */
+const fetchFailed = (code: string) =>
+  new TypeError('fetch failed', { cause: Object.assign(new Error(`getaddrinfo ${code} piston`), { code }) })
+
 const okRun = { stdout: 'hi\n', stderr: '', output: 'hi\n', code: 0, signal: null, message: null, status: null }
 
 let fetchMock: ReturnType<typeof vi.fn>
@@ -130,12 +134,47 @@ describe('/api/run', () => {
   })
 
   it('says the runner is unreachable when Piston is not running', async () => {
-    fetchMock.mockRejectedValueOnce(new TypeError('fetch failed', { cause: new Error('getaddrinfo ENOTFOUND piston') }))
+    fetchMock.mockRejectedValueOnce(fetchFailed('ECONNREFUSED'))
     const res = await run({ language: 'python', code: 'print(1)' })
     expect(res.status).toBe(503)
     const body = await res.json()
     expect(body.code).toBe('runner_unavailable')
     expect(body.error).toMatch(/--profile runner/)
+  })
+
+  it('says the runner is unreachable when its host does not resolve and PISTON_OPTIONAL is not set', async () => {
+    fetchMock.mockRejectedValueOnce(fetchFailed('ENOTFOUND'))
+    const res = await run({ language: 'python', code: 'print(1)' })
+    expect(res.status).toBe(503)
+    expect((await res.json()).code).toBe('runner_unavailable')
+  })
+
+  // docker-compose.yml always sets PISTON_URL, but the `piston` host only exists with the `runner` profile.
+  describe('when PISTON_OPTIONAL=1', () => {
+    beforeEach(() => vi.stubEnv('PISTON_OPTIONAL', '1'))
+
+    it.each(['ENOTFOUND', 'EAI_AGAIN'])('says the runner is not configured when its host does not resolve (%s)', async (code) => {
+      fetchMock.mockRejectedValueOnce(fetchFailed(code))
+      const res = await run({ language: 'python', code: 'print(1)' })
+      expect(res.status).toBe(503)
+      const body = await res.json()
+      expect(body.code).toBe('runner_not_configured')
+      expect(body.error).toMatch(/not configured/i)
+      expect(body.error).toMatch(/--profile runner/)
+    })
+
+    it('still says the runner is unreachable when its host resolves but nothing answers', async () => {
+      fetchMock.mockRejectedValueOnce(fetchFailed('ECONNREFUSED'))
+      const res = await run({ language: 'python', code: 'print(1)' })
+      expect(res.status).toBe(503)
+      expect((await res.json()).code).toBe('runner_unavailable')
+    })
+
+    it('runs code as usual when the runner answers', async () => {
+      const res = await run({ language: 'python', code: 'print(1)' })
+      expect(res.status).toBe(200)
+      expect(fetchMock).toHaveBeenCalledOnce()
+    })
   })
 
   it('gives up with 504 when Piston does not answer in time', async () => {

@@ -8,9 +8,11 @@ services:
     environment:
       LEETPREP_MODE: local
       LEETPREP_DB_PATH: /app/data/leetprep.db
-      # The `piston` service below. Only resolves when the `runner` profile is on;
-      # without it, non-JS languages report that the code runner is not reachable.
+      # The `piston` service below. Its host name only exists when the `runner` profile
+      # is on: PISTON_OPTIONAL=1 makes the app report "not configured" when it doesn't,
+      # and "not reachable" only when Piston exists but doesn't answer.
       PISTON_URL: http://piston:2000/api/v2/execute
+      PISTON_OPTIONAL: "1"
     ports:
       # Loopback only: not reachable from other machines unless you expose it
       # yourself (e.g. `tailscale serve`).

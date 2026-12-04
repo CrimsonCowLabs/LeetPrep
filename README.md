@@ -273,9 +273,13 @@ docker compose --profile runner up -d --build
   `docker compose --profile runner run --rm piston-packages curl -s http://piston:2000/api/v2/packages`.
 - Piston isn't published on the host; only the app talks to it. A run may take
   3 seconds (plus up to 10 for compiling) before it is stopped.
-- Without the profile those languages say the code runner is not reachable, and
-  only JavaScript/TypeScript run. `docker compose --profile runner down` stops
-  everything, Piston included.
+- Without the profile (`docker compose up -d`) those languages say the code runner is
+  **not configured**, and only JavaScript/TypeScript run. With the profile on and the
+  `piston` container running but not answering (e.g. still starting) they say it is
+  **not reachable**. A stopped or restart-looping `piston` container (e.g. on ARM) has
+  no host name on the network, so that also reads as not configured: check
+  `docker compose --profile runner ps` and `docker compose logs piston`.
+  `docker compose --profile runner down` stops everything, Piston included.
 
 ### Expose it on your tailnet
 
