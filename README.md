@@ -11,19 +11,21 @@
     ·
     <a href="#features">Features</a>
     ·
-    <a href="#setup">Setup</a>
+    <a href="#getting-started-development">Getting Started</a>
+    ·
+    <a href="#self-hosting-with-docker">Self-hosting with Docker</a>
     ·
     <a href="https://github.com/anshull-saxena/LeetPrep/releases">Changelog</a>
   </p>
 
   [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-  [![Next.js](https://img.shields.io/badge/Built%20with-Next.js%2015-black)](https://nextjs.org/)
+  [![Next.js](https://img.shields.io/badge/Built%20with-Next.js%2016-black)](https://nextjs.org/)
   [![Supabase](https://img.shields.io/badge/Storage-Supabase-3ECF8E)](https://supabase.com/)
   [![Firebase](https://img.shields.io/badge/Auth-Firebase-FFCA28)](https://firebase.google.com/)
 
   ---
 
-  **LeetPrep** is a free, open-source LeetCode practice platform that helps software engineers prepare for technical interviews at top tech companies. Practice **company-wise LeetCode questions** organized by frequency and difficulty, or follow curated **Blind 75**, **Blind 150**, and **Blind 300** study paths. Track your progress across devices with **Google Sign-In** and **Supabase cloud sync**.
+  **LeetPrep** is a free, open-source LeetCode practice platform that helps software engineers prepare for technical interviews at top tech companies. Practice **company-wise LeetCode questions** organized by frequency and difficulty, or follow curated **Blind 75**, **Blind 150**, and **Blind 300** study paths. Track your progress across devices with **Google Sign-In** and **Supabase cloud sync**, or [self-host it with Docker](#self-hosting-with-docker) with no account and all data in one SQLite file.
 
   Ideal for **FAANG interview preparation**, **DSA practice**, and **coding interview prep**.
 
@@ -38,11 +40,14 @@
 - [Live Demo](#live-demo)
 - [Tech Stack](#tech-stack)
 - [SEO & Google Discovery](#seo--google-discovery)
-- [Setup & Installation](#setup--installation)
+- [Local Mode vs Vercel Mode](#local-mode-vs-vercel-mode)
+- [Getting Started (Development)](#getting-started-development)
+- [Environment Variables](#environment-variables)
 - [Firebase Authentication Setup](#firebase-authentication-setup)
 - [Supabase Progress Sync Setup](#supabase-progress-sync-setup)
 - [Vercel Deployment](#vercel-deployment)
 - [Self-hosting with Docker](#self-hosting-with-docker)
+  - [Run Python and other languages (optional)](#run-python-and-other-languages-optional)
 - [Changelog](#changelog)
 - [License](#license)
 
@@ -76,16 +81,21 @@ Each path includes:
 - **LeetCode + NeetCode links** — solve and watch explanations
 - **Progress bar** — track completion percentage
 
-### Cloud Progress Sync
+### Code Editor
 
-Never lose your progress. **LeetPrep** uses a **local-first sync architecture**:
+- **Monaco editor** with per-problem starter code and autosave
+- **JavaScript and TypeScript run in your browser**, in a sandboxed iframe with a timeout (TypeScript types are stripped first; there is no type-checking)
+- **Python, Java, C++, Go, Rust and Ruby** run on an optional [Piston](https://github.com/engineer-man/piston) code runner; without one they say the runner is not configured. See [Run Python and other languages](#run-python-and-other-languages-optional).
 
-- ✅ **Works offline** — progress saved to localStorage immediately
-- ☁️ **Supabase cloud sync** — automatically syncs when you sign in
-- 🔄 **Smart merge** — combines local and cloud data, no duplicates
-- 🗑️ **Reset anytime** — clear all progress from the sidebar
+### Progress Sync
 
-### Authentication
+How progress and saved code are stored depends on the [mode](#local-mode-vs-vercel-mode):
+
+- **Vercel mode** — progress is saved in the browser immediately; sign in with Google and it is merged with your account in **Supabase**, so it follows you across devices. Signing out clears the account's data from that browser.
+- **Local mode** — no sign-in; everything lives in one **SQLite** file on the server. Progress and code a browser already had in `localStorage` are imported once.
+- **Reset anytime** — clear all progress from the sidebar
+
+### Authentication (Vercel mode)
 
 - **Google Sign-In** via Firebase Authentication
 - Automatic pop-up to redirect fallback
@@ -115,14 +125,20 @@ Visit the live application: **[https://hopefuel.vercel.app](https://hopefuel.ver
 
 ## Tech Stack
 
-| Technology | Purpose |
-|------------|---------|
-| [Next.js 15](https://nextjs.org/) (App Router) | React framework |
-| [TypeScript](https://www.typescriptlang.org/) | Type safety |
-| [Tailwind CSS](https://tailwindcss.com/) | Styling |
-| [Firebase Auth](https://firebase.google.com/) | Google Sign-In |
-| [Supabase](https://supabase.com/) | Progress persistence |
-| [Vercel](https://vercel.com/) | Hosting & deployment |
+| Technology | Version | Purpose |
+|------------|---------|---------|
+| [Next.js](https://nextjs.org/) (App Router) | 16.0 | React framework |
+| [React](https://react.dev/) | 19.2 | UI |
+| [TypeScript](https://www.typescriptlang.org/) | 5.9 | Type safety |
+| [Tailwind CSS](https://tailwindcss.com/) | 4.1 | Styling |
+| [Firebase](https://firebase.google.com/) (Auth) | 12.9 | Google Sign-In (Vercel mode) |
+| [Supabase](https://supabase.com/) (`@supabase/supabase-js`) | 2.105 | Progress persistence (Vercel mode) |
+| [SQLite](https://sqlite.org/) via [better-sqlite3](https://github.com/WiseLibs/better-sqlite3) | 13.2 | Progress persistence and problem cache (local mode) |
+| [Monaco Editor](https://github.com/suren-atoyan/monaco-react) (`@monaco-editor/react`) | 4.7 | Code editor |
+| [Sucrase](https://github.com/alangpierce/sucrase) | 3.35 | TypeScript → JavaScript in the browser |
+| [Piston](https://github.com/engineer-man/piston) | — | Optional runner for non-JS languages |
+| [Vitest](https://vitest.dev/) | 5.1 | Tests |
+| [Vercel](https://vercel.com/) | — | Hosting & deployment (Vercel mode) |
 
 ---
 
@@ -139,53 +155,117 @@ LeetPrep is optimized for search engines and social sharing:
 
 ---
 
-## Setup & Installation
+## Local Mode vs Vercel Mode
+
+One build runs in either mode. The server reads `LEETPREP_MODE` at runtime (it is
+not baked into the build); any value other than `local` or `vercel` stops the server at startup.
+
+| | **Vercel mode** (`LEETPREP_MODE=vercel`, the default) | **Local mode** (`LEETPREP_MODE=local`) |
+|---|---|---|
+| Who it's for | A hosted, multi-user deploy (e.g. on Vercel) | Just you: self-hosting, or development without any accounts |
+| Sign-in | Google Sign-In via Firebase | None; Firebase is never loaded |
+| Storage | Supabase, reached only from the server | One SQLite file (`data/leetprep.db` by default) |
+| Needs | A Firebase and a Supabase project | Nothing external |
+
+**Pick local mode** to run LeetPrep for yourself, or to work on the app without setting
+up Firebase and Supabase. The [Docker setup](#self-hosting-with-docker) always runs in
+local mode. **Pick Vercel mode** for a public deploy where each visitor signs in with
+their own account; it needs the [Firebase](#firebase-authentication-setup) and
+[Supabase](#supabase-progress-sync-setup) setup below.
+
+---
+
+## Getting Started (Development)
+
+To just run LeetPrep for yourself, [Docker](#self-hosting-with-docker) is simpler.
 
 ### Prerequisites
 
-- Node.js 18+
-- A Firebase project (for Google Sign-In)
-- A Supabase project (for progress sync)
+- **Node.js 22.22.2+ or 24.15+** (26+ also works) and npm. `better-sqlite3` needs
+  Node 22; the test tools (Vitest, jsdom) need these minor versions.
+- **Build tools for `better-sqlite3`** (the SQLite driver used in local mode), even
+  where nothing gets compiled. npm runs `node-gyp` when it installs the package, and
+  node-gyp needs these tools every time. On Linux, macOS and Windows (x64/arm64) the
+  package ships a prebuilt binary, so that run compiles nothing; on other platforms it
+  compiles SQLite from source. Without the tools, `npm ci` fails with
+  `gyp ERR! ... not found: make`.
+  - Debian/Ubuntu: `sudo apt install python3 make g++` (the Docker image installs the same)
+  - macOS: Xcode Command Line Tools (`xcode-select --install`)
+  - Windows: Python 3 and Visual Studio Build Tools with the "Desktop development with C++" workload
+- Vercel mode only: a [Firebase](#firebase-authentication-setup) project and a
+  [Supabase](#supabase-progress-sync-setup) project
 
-### Environment Variables
+### Install
+
+```bash
+git clone https://github.com/CrimsonCowLabs/LeetPrep.git
+cd LeetPrep
+npm ci
+```
+
+### Configure
 
 ```bash
 cp .env.example .env.local
 ```
 
-Fill in your `.env.local`:
+- **Local mode:** uncomment `LEETPREP_MODE=local` in `.env.local`. The placeholder
+  Firebase and Supabase values can stay; local mode never reads them. The SQLite
+  database (`data/leetprep.db`, git-ignored) is created and migrated on first start.
+- **Vercel mode:** replace the placeholders with your Firebase and Supabase values (see
+  [Environment Variables](#environment-variables)).
 
-```env
-# Firebase (Google Sign-In)
-NEXT_PUBLIC_FIREBASE_API_KEY=your_key
-NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=your_project.firebaseapp.com
-NEXT_PUBLIC_FIREBASE_PROJECT_ID=your_project_id
-NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=your_project.firebasestorage.app
-NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=your_sender_id
-NEXT_PUBLIC_FIREBASE_APP_ID=your_app_id
-
-# Supabase (progress sync; server-side only, never NEXT_PUBLIC_)
-SUPABASE_URL=https://your_project.supabase.co
-SUPABASE_SERVICE_ROLE_KEY=your_service_role_key
-
-# Site URL (for SEO)
-NEXT_PUBLIC_SITE_URL=https://hopefuel.vercel.app
-
-# Optional: Google Search Console
-NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION=your_code
-
-# Optional: Piston execute endpoint for Python, Java, C++, Go, Rust and Ruby
-# (server-side only; JavaScript/TypeScript always run in the browser)
-# PISTON_URL=http://localhost:2000/api/v2/execute
-```
-
-### Install & Run
+### Start the dev server
 
 ```bash
-npm install
 npm run dev
 # Open http://localhost:3000
 ```
+
+The server logs `LeetPrep running in local mode` (or `vercel mode`) on start.
+JavaScript and TypeScript run with no further setup; for the other languages, see
+[Run Python and other languages](#run-python-and-other-languages-optional), or point
+`PISTON_URL` at a Piston you run yourself.
+
+### Test and build
+
+```bash
+npm test           # Vitest, all suites; needs no Firebase, Supabase or Piston
+npx tsc --noEmit   # type-check
+npm run build      # production build
+npm start          # serve the production build
+```
+
+`npm run lint` doesn't work yet: ESLint isn't installed (see
+[#16](https://github.com/CrimsonCowLabs/LeetPrep/issues/16)).
+
+---
+
+## Environment Variables
+
+Every variable is listed, with comments, in [`.env.example`](./.env.example). Copy it
+to `.env.local` for development, or set them in your host's settings. `NEXT_PUBLIC_*`
+values are inlined into the browser bundle at build time, so rebuild after changing
+them; the others are read by the server at runtime and never reach the browser.
+
+| Variable | Mode | Required | Purpose |
+|----------|------|----------|---------|
+| `LEETPREP_MODE` | both | no (default `vercel`) | `vercel` or `local`; see [modes](#local-mode-vs-vercel-mode) |
+| `LEETPREP_DB_PATH` | local | no (default `data/leetprep.db`) | SQLite file, relative to the working directory; created on first start |
+| `NEXT_PUBLIC_FIREBASE_API_KEY` | vercel | yes | Firebase web app config (Firebase Console → Project Settings → General → Your apps) |
+| `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN` | vercel | yes | Firebase web app config |
+| `NEXT_PUBLIC_FIREBASE_PROJECT_ID` | vercel | yes | Firebase web app config |
+| `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET` | vercel | yes | Firebase web app config |
+| `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID` | vercel | yes | Firebase web app config |
+| `NEXT_PUBLIC_FIREBASE_APP_ID` | vercel | yes | Firebase web app config |
+| `NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID` | vercel | no | Firebase web app config (Analytics) |
+| `FIREBASE_PROJECT_ID` | vercel | no (falls back to `NEXT_PUBLIC_FIREBASE_PROJECT_ID`) | Project the server checks Firebase ID tokens against |
+| `SUPABASE_URL` | vercel | yes | Supabase project URL (the older name `NEXT_PUBLIC_SUPABASE_URL` is still accepted) |
+| `SUPABASE_SERVICE_ROLE_KEY` | vercel | yes | Service-role key. Secret: never prefix it with `NEXT_PUBLIC_` |
+| `NEXT_PUBLIC_SITE_URL` | both | no (default `https://hopefuel.vercel.app`) | Canonical URL for metadata, sitemap and robots.txt |
+| `NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION` | both | no | Google Search Console verification code |
+| `PISTON_URL` | both | no | Piston execute endpoint, e.g. `http://localhost:2000/api/v2/execute`. Unset: languages other than JavaScript/TypeScript say "runner not configured". In vercel mode `/api/run` only serves signed-in users |
+| `PISTON_OPTIONAL` | both | no | `1`: a `PISTON_URL` host name that doesn't resolve means "not configured" rather than "not reachable" (Docker sets it) |
 
 ---
 
@@ -221,14 +301,14 @@ The schema grants nothing to `anon`/`authenticated` and keeps RLS enabled with n
 
 1. Push to GitHub
 2. Import repo in [Vercel](https://vercel.com/)
-3. Add all environment variables in **Project Settings** → **Environment Variables**
+3. Add the Vercel-mode [environment variables](#environment-variables) in **Project Settings** → **Environment Variables** (leave `LEETPREP_MODE` unset or set it to `vercel`: local mode's SQLite file wouldn't persist on Vercel)
 4. Deploy — Vercel auto-detects Next.js
 
 ---
 
 ## Self-hosting with Docker
 
-Runs LeetPrep in **local mode**: no sign-in, no Firebase or Supabase, and all progress,
+Runs LeetPrep in **[local mode](#local-mode-vs-vercel-mode)**: no sign-in, no Firebase or Supabase, and all progress,
 saved code and cached problem descriptions in one SQLite file, `./data/leetprep.db`.
 You only need Docker with Compose; no `.env.local` is required.
 
@@ -314,7 +394,15 @@ Database migrations run automatically on startup.
 
 ## Changelog
 
-### v2.0.0 (Latest)
+### Unreleased
+- **Next.js 16** and React 19.2
+- **Local mode** (`LEETPREP_MODE=local`): self-hosted with no sign-in; progress, saved code and cached problem descriptions are kept in SQLite
+- **Docker** image and Compose file for self-hosting in local mode
+- **Server-side storage** in Vercel mode: the browser no longer talks to Supabase; the server verifies Firebase ID tokens
+- **Code runner**: JavaScript/TypeScript run in a sandboxed iframe (TypeScript transpiled in the browser); other languages via an optional Piston service
+- "Problem not found" for unknown problems; signing out clears the account's data from the browser
+
+### v2.0.0
 - **Blind 75 / 150 / 300** path modes
 - **Supabase** cloud progress sync
 - **Reset progress** option
