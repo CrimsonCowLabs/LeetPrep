@@ -37,6 +37,17 @@ async function openProblemCache(): Promise<ProblemCache | null> {
   }
 }
 
+// LeetCode's GraphQL error for an unknown slug: "That question does not exist".
+const QUESTION_NOT_FOUND = /\bquestion does not exist\b/i
+
+/** Whether LeetCode's GraphQL errors say the question doesn't exist (rather than some other failure). */
+function isQuestionNotFound(errors: unknown): boolean {
+  return (
+    Array.isArray(errors) &&
+    errors.some(error => typeof error?.message === 'string' && QUESTION_NOT_FOUND.test(error.message))
+  )
+}
+
 export async function GET(
   _req: NextRequest,
   { params }: { params: Promise<{ slug: string }> }
@@ -67,7 +78,11 @@ export async function GET(
     const data = await res.json()
 
     if (data.errors) {
-      return NextResponse.json({ error: data.errors[0]?.message }, { status: 404 })
+      // Only LeetCode's unknown-slug error means the problem doesn't exist; any other
+      // GraphQL error (rate limiting, an outage, a changed query) is an upstream failure.
+      return isQuestionNotFound(data.errors)
+        ? NextResponse.json({ error: 'Problem not found' }, { status: 404 })
+        : NextResponse.json({ error: 'Failed to fetch problem' }, { status: 502 })
     }
 
     const question = data.data?.question || null

@@ -67,6 +67,34 @@ describe('GET /api/problem/[slug]', () => {
     expect(await res.json()).toEqual({ error: 'Problem not found' })
   })
 
+  it.each(['That question does not exist', 'That question does not exist.', '  THAT QUESTION DOES NOT EXIST  '])(
+    'answers 404 when LeetCode reports the GraphQL error %j',
+    async message => {
+      fetchMock.mockResolvedValue(Response.json({ errors: [{ message }], data: { question: null } }))
+
+      const res = await get('no-such-problem')
+
+      expect(res.status).toBe(404)
+      expect(await res.json()).toEqual({ error: 'Problem not found' })
+    }
+  )
+
+  it.each([
+    ['rate limiting', [{ message: 'Too many requests' }]],
+    ['an outage', [{ message: 'Internal server error' }]],
+    ['a changed query', [{ message: 'Cannot query field "hints" on type "QuestionNode".' }]],
+    ['a field that no longer exists', [{ message: 'Field "exampleTestcases" does not exist on type "QuestionNode".' }]],
+    ['an error without a message', [{}]],
+    ['an empty error list', []],
+  ])('answers 502, not 404, for a GraphQL error from %s', async (_, errors) => {
+    fetchMock.mockResolvedValue(Response.json({ errors, data: { question: null } }))
+
+    const res = await get('two-sum')
+
+    expect(res.status).toBe(502)
+    expect(await res.json()).toEqual({ error: 'Failed to fetch problem' })
+  })
+
   it('answers 502, not 404, when LeetCode fails without a question', async () => {
     fetchMock.mockResolvedValue(Response.json({ data: { question: null } }, { status: 500 }))
 
@@ -140,6 +168,15 @@ describe('GET /api/problem/[slug] in local mode', () => {
     fetchMock.mockResolvedValueOnce(Response.json({ errors: [{ message: 'That question does not exist' }] }))
     const res = await get('two-sum')
     expect(res.status).toBe(404)
+
+    fetchMock.mockResolvedValueOnce(Response.json({ data: { question } }))
+    expect(await (await get('two-sum')).json()).toEqual(question)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not cache a GraphQL error that is an upstream failure', async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ errors: [{ message: 'Too many requests' }] }))
+    expect((await get('two-sum')).status).toBe(502)
 
     fetchMock.mockResolvedValueOnce(Response.json({ data: { question } }))
     expect(await (await get('two-sum')).json()).toEqual(question)
