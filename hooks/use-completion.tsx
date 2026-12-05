@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useEffect, useCallback, useRef, createContext, useContext, ReactNode } from 'react'
+import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, createContext, useContext, ReactNode } from 'react'
 import { useAuth } from '@/components/auth-provider'
 import { apiAuthHeaders, type ApiUser } from '@/lib/api-auth'
 import { readBrowserData } from '@/lib/browser-import'
@@ -80,54 +80,68 @@ const triggerConfetti = async () => {
   }, 250)
 }
 
+/** Vercel mode: this browser's copy of the completed questions, or null if there is none. */
+function readStoredCompleted(): Set<string> | null {
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY)
+    return stored ? new Set(JSON.parse(stored)) : null
+  } catch (e) {
+    console.error('Failed to load completion status', e)
+    return null
+  }
+}
+
 export function CompletionProvider({ children }: { children: ReactNode }) {
   const [completed, setCompleted] = useState<Set<string>>(new Set())
   const [isLoaded, setIsLoaded] = useState(false)
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('local')
   const { user } = useAuth()
   const { mode } = useLeetPrepMode()
+  // Latest completed set, so quick successive toggles don't read a stale render's state.
+  // Updates write it straight away; the layout effect catches up with loads after each commit.
+  const completedRef = useRef(completed)
+  useLayoutEffect(() => {
+    completedRef.current = completed
+  }, [completed])
 
-  // Load from the server in local mode, otherwise from localStorage
-  useEffect(() => {
-    if (mode === null) return // still waiting for /api/config
-
-    if (mode === 'local') {
-      let cancelled = false
-      setSyncStatus('syncing')
-      progressRequest(null)
-        .then((questions) => {
-          if (cancelled) return
-          setCompleted(new Set(questions))
-          setSyncStatus('synced')
-        })
-        .catch((e) => {
-          if (cancelled) return
-          console.error('Failed to load progress from server', e)
-          setSyncStatus('offline')
-        })
-        .finally(() => {
-          if (!cancelled) setIsLoaded(true)
-        })
-      return () => {
-        cancelled = true
-      }
-    }
-
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY)
-      if (stored) {
-        setCompleted(new Set(JSON.parse(stored)))
-      }
-    } catch (e) {
-      console.error('Failed to load completion status', e)
-    } finally {
+  // When /api/config answers (only ever in the browser, after hydration), set up for the mode
+  // while rendering rather than from an effect. Local mode starts loading from the server
+  // (the effect below), so it reports syncing. Vercel mode loads this browser's copy.
+  const [modeSeen, setModeSeen] = useState<typeof mode>(null)
+  if (modeSeen !== mode) {
+    setModeSeen(mode)
+    if (mode === 'local') setSyncStatus('syncing')
+    if (mode === 'vercel') {
+      const stored = readStoredCompleted()
+      if (stored) setCompleted(stored)
       setIsLoaded(true)
+    }
+  }
+
+  // Local mode: load from the server
+  useEffect(() => {
+    if (mode !== 'local') return
+
+    let cancelled = false
+    progressRequest(null)
+      .then((questions) => {
+        if (cancelled) return
+        setCompleted(new Set(questions))
+        setSyncStatus('synced')
+      })
+      .catch((e) => {
+        if (cancelled) return
+        console.error('Failed to load progress from server', e)
+        setSyncStatus('offline')
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoaded(true)
+      })
+    return () => {
+      cancelled = true
     }
   }, [mode])
 
-  // Latest completed set, so quick successive toggles don't read a stale render's state.
-  const completedRef = useRef(completed)
-  completedRef.current = completed
   // Vercel mode: the sign-in sync and writes for the signed-in user go out one at a time so they land in order.
   const writeChainRef = useRef<Promise<void>>(Promise.resolve())
   // Vercel mode: changes made while the sign-in sync runs, re-applied over its merged result.

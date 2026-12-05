@@ -90,6 +90,17 @@ function mergeCodeOnSignIn(
   return { merged, toSend }
 }
 
+/** Vercel mode: this browser's copy of the saved code, or null if there is none. */
+function readStoredCode(): Record<string, SavedCodeEntry> | null {
+  try {
+    const stored = localStorage.getItem(STORAGE_KEY)
+    return stored ? JSON.parse(stored) : null
+  } catch (e) {
+    console.error('Failed to load saved code', e)
+    return null
+  }
+}
+
 export function useSavedCode() {
   const [savedCodeMap, setSavedCodeMap] = useState<Record<string, SavedCodeEntry>>({})
   const [isLoaded, setIsLoaded] = useState(false)
@@ -108,44 +119,46 @@ export function useSavedCode() {
   // Vercel mode: the account whose code this hook (and this browser) holds, if any.
   const accountUidRef = useRef<string | null>(null)
 
-  // Load from the server in local mode, otherwise from localStorage
-  useEffect(() => {
-    if (mode === null) return // still waiting for /api/config
-
-    if (mode === 'local') {
-      let cancelled = false
-      setSyncStatus('syncing')
-      loadCodeFromServer(null)
-        .then((savedCode) => {
-          if (cancelled) return
-          sentRef.current = { ...savedCode }
-          serverLoadedRef.current = true
-          setSavedCodeMap(savedCode)
-          setSyncStatus('synced')
-        })
-        .catch((e) => {
-          if (cancelled) return
-          // Without knowing what the server holds, saving could overwrite it, so saves stay off.
-          console.error('Failed to load saved code from server', e)
-          setSyncStatus('offline')
-        })
-        .finally(() => {
-          if (!cancelled) setIsLoaded(true)
-        })
-      return () => {
-        cancelled = true
-      }
-    }
-
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY)
-      if (stored) {
-        setSavedCodeMap(JSON.parse(stored))
-      }
-    } catch (e) {
-      console.error('Failed to load saved code', e)
-    } finally {
+  // When /api/config answers (only ever in the browser, after hydration) or the user changes,
+  // set up for them while rendering rather than from the effects below. Local mode starts
+  // loading from the server (the effect below), so it reports syncing. Vercel mode loads this
+  // browser's copy, and with nobody signed in keeps code in this browser only.
+  const [seen, setSeen] = useState<{ mode: typeof mode; user: typeof user }>({ mode: null, user: null })
+  if (seen.mode !== mode || seen.user !== user) {
+    setSeen({ mode, user })
+    if (seen.mode !== mode && mode === 'local') setSyncStatus('syncing')
+    if (seen.mode !== mode && mode === 'vercel') {
+      const stored = readStoredCode()
+      if (stored) setSavedCodeMap(stored)
       setIsLoaded(true)
+    }
+    if (mode === 'vercel' && !user) setSyncStatus('local')
+  }
+
+  // Local mode: load from the server
+  useEffect(() => {
+    if (mode !== 'local') return
+
+    let cancelled = false
+    loadCodeFromServer(null)
+      .then((savedCode) => {
+        if (cancelled) return
+        sentRef.current = { ...savedCode }
+        serverLoadedRef.current = true
+        setSavedCodeMap(savedCode)
+        setSyncStatus('synced')
+      })
+      .catch((e) => {
+        if (cancelled) return
+        // Without knowing what the server holds, saving could overwrite it, so saves stay off.
+        console.error('Failed to load saved code from server', e)
+        setSyncStatus('offline')
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoaded(true)
+      })
+    return () => {
+      cancelled = true
     }
   }, [mode])
 
@@ -168,10 +181,7 @@ export function useSavedCode() {
       setSavedCodeMap({})
     }
 
-    if (!user) {
-      setSyncStatus('local')
-      return
-    }
+    if (!user) return // syncStatus is already 'local' (set while rendering, above)
 
     let cancelled = false
     const syncWithAccount = async () => {

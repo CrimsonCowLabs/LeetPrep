@@ -94,6 +94,26 @@ describe('CompletionProvider in local mode', () => {
     expect(ctx.syncStatus).toBe('synced')
   })
 
+  it('reports syncing while progress is loading from /api/progress', async () => {
+    const { fetchMock } = stubServer('local', ['two-sum'])
+    const real = fetchMock.getMockImplementation()!
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/api/progress') await held
+      return real(url, init)
+    })
+    await renderApp()
+
+    expect(ctx.isLoaded).toBe(false)
+    expect(ctx.syncStatus).toBe('syncing')
+
+    await act(async () => release())
+    expect(ctx.isLoaded).toBe(true)
+    expect(ctx.isCompleted('two-sum')).toBe(true)
+    expect(ctx.syncStatus).toBe('synced')
+  })
+
   it('persists toggles through /api/progress without writing localStorage', async () => {
     const { fetchMock, server } = stubServer('local')
     await renderApp()

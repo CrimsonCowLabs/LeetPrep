@@ -61,6 +61,25 @@ describe('useSavedCode in local mode', () => {
     expect(ctx.syncStatus).toBe('synced')
   })
 
+  it('reports syncing while saved code is loading from /api/code', async () => {
+    const { fetchMock } = stubCodeServer('local', { 'two-sum': { language: 'go', code: 'package main' } })
+    const real = fetchMock.getMockImplementation()!
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/api/code' && (init?.method ?? 'GET') === 'GET') await held
+      return real(url, init)
+    })
+    await renderApp()
+
+    expect(ctx.isLoaded).toBe(false)
+    expect(ctx.syncStatus).toBe('syncing')
+
+    await act(async () => release())
+    expect(ctx.isLoaded).toBe(true)
+    expect(ctx.syncStatus).toBe('synced')
+  })
+
   it('saves code per question through /api/code without writing localStorage', async () => {
     const { server } = stubCodeServer('local')
     await renderApp()
