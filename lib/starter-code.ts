@@ -179,72 +179,72 @@ const JAVA_BOXED: Record<string, string> = { int: 'Integer', double: 'Double', b
 /** `type` in `language`. Types without a mapping become the language's "anything" type. */
 function render(type: PyType, language: TypedLanguage): string {
   const [arg] = type.args
-  const known = (n: number) => type.args.length === n
+  const hasArgs = (n: number) => type.args.length === n
   if (language === 'python') {
     return type.args.length ? `${type.name}[${type.args.map((a) => render(a, language)).join(', ')}]` : type.name
   }
   if (language === 'typescript') {
-    if (known(0) && (type.name === 'int' || type.name === 'float')) return 'number'
-    if (known(0) && type.name === 'str') return 'string'
-    if (known(0) && type.name === 'bool') return 'boolean'
-    if (known(0) && type.name === 'None') return 'void'
+    if (hasArgs(0) && (type.name === 'int' || type.name === 'float')) return 'number'
+    if (hasArgs(0) && type.name === 'str') return 'string'
+    if (hasArgs(0) && type.name === 'bool') return 'boolean'
+    if (hasArgs(0) && type.name === 'None') return 'void'
     if (isNode(type)) return type.name
-    if (known(1) && type.name === 'List') {
+    if (hasArgs(1) && type.name === 'List') {
       const inner = render(arg, language)
       return inner.includes(' ') ? `(${inner})[]` : `${inner}[]`
     }
-    if (known(1) && type.name === 'Optional') return `${render(arg, language)} | null`
+    if (hasArgs(1) && type.name === 'Optional') return `${render(arg, language)} | null`
     return 'any'
   }
   if (language === 'java') {
-    if (known(0) && type.name === 'int') return 'int'
-    if (known(0) && type.name === 'float') return 'double'
-    if (known(0) && type.name === 'str') return 'String'
-    if (known(0) && type.name === 'bool') return 'boolean'
-    if (known(0) && type.name === 'None') return 'void'
+    if (hasArgs(0) && type.name === 'int') return 'int'
+    if (hasArgs(0) && type.name === 'float') return 'double'
+    if (hasArgs(0) && type.name === 'str') return 'String'
+    if (hasArgs(0) && type.name === 'bool') return 'boolean'
+    if (hasArgs(0) && type.name === 'None') return 'void'
     if (isNode(type)) return type.name
-    if (known(1) && type.name === 'List') return `${render(arg, language)}[]`
-    if (known(1) && type.name === 'Optional') {
+    if (hasArgs(1) && type.name === 'List') return `${render(arg, language)}[]`
+    if (hasArgs(1) && type.name === 'Optional') {
       const inner = render(arg, language)
       return JAVA_BOXED[inner] ?? inner
     }
     return 'Object'
   }
   if (language === 'cpp') {
-    if (known(0) && type.name === 'int') return 'int'
-    if (known(0) && type.name === 'float') return 'double'
-    if (known(0) && type.name === 'str') return 'string'
-    if (known(0) && type.name === 'bool') return 'bool'
-    if (known(0) && type.name === 'None') return 'void'
+    if (hasArgs(0) && type.name === 'int') return 'int'
+    if (hasArgs(0) && type.name === 'float') return 'double'
+    if (hasArgs(0) && type.name === 'str') return 'string'
+    if (hasArgs(0) && type.name === 'bool') return 'bool'
+    if (hasArgs(0) && type.name === 'None') return 'void'
     if (isNode(type)) return `${type.name}*`
-    if (known(1) && type.name === 'List') return `vector<${render(arg, language)}>`
+    if (hasArgs(1) && type.name === 'List') return `vector<${render(arg, language)}>`
     // Nodes are already nullable pointers; other types stay as they are.
-    if (known(1) && type.name === 'Optional') return render(arg, language)
+    if (hasArgs(1) && type.name === 'Optional') return render(arg, language)
     return 'void*'
   }
   if (language === 'go') {
-    if (known(0) && type.name === 'int') return 'int'
-    if (known(0) && type.name === 'float') return 'float64'
-    if (known(0) && type.name === 'str') return 'string'
-    if (known(0) && type.name === 'bool') return 'bool'
-    if (known(0) && type.name === 'None') return ''
+    if (hasArgs(0) && type.name === 'int') return 'int'
+    if (hasArgs(0) && type.name === 'float') return 'float64'
+    if (hasArgs(0) && type.name === 'str') return 'string'
+    if (hasArgs(0) && type.name === 'bool') return 'bool'
+    if (hasArgs(0) && type.name === 'None') return ''
     if (isNode(type)) return `*${type.name}`
-    if (known(1) && type.name === 'List') return `[]${render(arg, language)}`
-    if (known(1) && type.name === 'Optional') {
+    if (hasArgs(1) && type.name === 'List') return `[]${render(arg, language)}`
+    if (hasArgs(1) && type.name === 'Optional') {
       const inner = render(arg, language)
       return /^(\*|\[\]|interface\{\})/.test(inner) ? inner : `*${inner}`
     }
     return 'interface{}'
   }
   // Rust
-  if (known(0) && type.name === 'int') return 'i32'
-  if (known(0) && type.name === 'float') return 'f64'
-  if (known(0) && type.name === 'str') return 'String'
-  if (known(0) && type.name === 'bool') return 'bool'
-  if (known(0) && type.name === 'None') return '()'
+  if (hasArgs(0) && type.name === 'int') return 'i32'
+  if (hasArgs(0) && type.name === 'float') return 'f64'
+  if (hasArgs(0) && type.name === 'str') return 'String'
+  if (hasArgs(0) && type.name === 'bool') return 'bool'
+  if (hasArgs(0) && type.name === 'None') return '()'
   if (isNode(type)) return rustNode(type.name)
-  if (known(1) && type.name === 'List') return `Vec<${render(arg, language)}>`
-  if (known(1) && type.name === 'Optional') return `Option<${render(arg, language)}>`
+  if (hasArgs(1) && type.name === 'List') return `Vec<${render(arg, language)}>`
+  if (hasArgs(1) && type.name === 'Optional') return `Option<${render(arg, language)}>`
   return 'Box<dyn std::any::Any>'
 }
 
@@ -268,7 +268,7 @@ function zero(type: PyType, language: 'java' | 'cpp' | 'go' | 'rust'): string | 
   if (scalar === 'bool') return 'false'
   if (scalar === 'str') return language === 'rust' ? 'String::new()' : '""'
   if (language === 'java') return 'null'
-  if (language === 'cpp') return rendered.startsWith('vector<') ? '{}' : rendered.endsWith('*') ? 'nullptr' : '{}'
+  if (language === 'cpp') return rendered.endsWith('*') ? 'nullptr' : '{}'
   if (language === 'go') return 'nil'
   if (rendered.startsWith('Vec<')) return 'vec![]'
   if (rendered.startsWith('Option<')) return 'None'
@@ -277,7 +277,7 @@ function zero(type: PyType, language: 'java' | 'cpp' | 'go' | 'rust'): string | 
   return type.name === 'ListNode' ? 'Box::new(ListNode::new(0))' : `Rc::new(RefCell::new(${type.name}::new(0)))`
 }
 
-/** The node classes in `type`, in the order `NODE_TYPES` lists them. */
+/** The node classes in `types`, in the order `NODE_TYPES` lists them. */
 function nodesIn(types: PyType[]): NodeType[] {
   const found = new Set<string>()
   const walk = (t: PyType) => {

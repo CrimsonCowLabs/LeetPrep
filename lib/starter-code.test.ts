@@ -196,7 +196,8 @@ describe('isStarterCode', () => {
     expect(isStarterCode(code, language)).toBe(true)
   })
 
-  it('recognises the earlier starter code for every slug with a listed signature, in every language', () => {
+  // The strings above pin the earlier code itself; this checks the function names in all of it lead back to the slug.
+  it('finds the slug from the earlier starter code for every slug with a listed signature, in every language', () => {
     const missed = LISTED_SLUGS.flatMap((slug) =>
       LANG_CODES.filter((language) => !isStarterCode(legacyStarterCode(slug)[language], language)).map((language) => `${slug} ${language}`),
     )

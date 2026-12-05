@@ -67,7 +67,7 @@ function paramNames(slug: string): string {
 }
 
 /** The starter code `slug` got before #25 (and, for slugs without a listed signature, before #21). */
-export function legacyStarterCode(slug: string): Record<string, string> {
+export function legacyStarterCode(slug: string): Record<'python' | 'javascript' | 'typescript' | 'java' | 'cpp' | 'go' | 'rust' | 'ruby', string> {
   const pyParams = paramNames(slug)
   const fn = slugToCamel(slug)
 
