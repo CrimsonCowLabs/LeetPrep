@@ -125,10 +125,9 @@ export default function Home() {
   }, [])
 
   useEffect(() => {
-    if (!selectedCompanyId) {
-      setQuestions([])
-      return
-    }
+    // With no company selected every view of `questions` is empty already,
+    // so there is nothing to load or clear.
+    if (!selectedCompanyId) return
     async function loadQuestions() {
       setQuestionsLoading(true)
       try {

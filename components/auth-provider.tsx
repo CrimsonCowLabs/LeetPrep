@@ -32,6 +32,34 @@ const AuthContext = createContext<AuthContextType>({
 
 export const useAuth = () => useContext(AuthContext)
 
+/** The message shown to the user for a failed Google sign-in. */
+function authErrorMessage(error: AuthError): string {
+  switch (error.code) {
+    case 'auth/popup-blocked':
+      return 'Pop-up was blocked. Please allow pop-ups and try again.'
+    case 'auth/popup-closed-by-user':
+      return 'Sign-in was cancelled.'
+    case 'auth/cancelled-popup-request':
+      return 'Only one sign-in request at a time.'
+    case 'auth/unauthorized-domain':
+      return 'This domain is not authorized for OAuth operations. Please contact support.'
+    case 'auth/operation-not-allowed':
+      return 'Google sign-in is not enabled. Please contact support.'
+    case 'auth/invalid-api-key':
+    case 'auth/app-deleted':
+    case 'auth/invalid-user-token':
+      return 'Configuration error. Please contact support.'
+    default:
+      return `Sign-in failed: ${error.message}`
+  }
+}
+
+/** Shows `message` as the auth error, then clears it after 5 seconds. */
+function flashError(setError: (message: string | null) => void, message: string) {
+  setError(message)
+  setTimeout(() => setError(null), 5000)
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
@@ -42,12 +70,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (mode === null) return // still waiting for /api/config
 
-    // Local mode: no login, no Firebase. The app acts as a single implicit user.
-    if (mode === 'local') {
-      setUser(null)
-      setLoading(false)
-      return
-    }
+    // Local mode: no login, no Firebase. The app acts as a single implicit user
+    // (see the values derived below the effect).
+    if (mode === 'local') return
 
     let cancelled = false
     let unsubscribe: (() => void) | undefined
@@ -69,7 +94,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         })
         .catch((error: AuthError) => {
           console.error('Redirect sign-in failed:', error)
-          handleAuthError(error)
+          flashError(setError, authErrorMessage(error))
         })
     }).catch((error) => {
       if (cancelled) return
@@ -83,38 +108,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [mode])
 
-  const handleAuthError = (error: AuthError) => {
-    let errorMessage = 'Failed to sign in with Google. Please try again.'
-
-    switch (error.code) {
-      case 'auth/popup-blocked':
-        errorMessage = 'Pop-up was blocked. Please allow pop-ups and try again.'
-        break
-      case 'auth/popup-closed-by-user':
-        errorMessage = 'Sign-in was cancelled.'
-        break
-      case 'auth/cancelled-popup-request':
-        errorMessage = 'Only one sign-in request at a time.'
-        break
-      case 'auth/unauthorized-domain':
-        errorMessage = 'This domain is not authorized for OAuth operations. Please contact support.'
-        break
-      case 'auth/operation-not-allowed':
-        errorMessage = 'Google sign-in is not enabled. Please contact support.'
-        break
-      case 'auth/invalid-api-key':
-      case 'auth/app-deleted':
-      case 'auth/invalid-user-token':
-        errorMessage = 'Configuration error. Please contact support.'
-        break
-      default:
-        errorMessage = `Sign-in failed: ${error.message}`
-    }
-
-    setError(errorMessage)
-    // Clear error after 5 seconds
-    setTimeout(() => setError(null), 5000)
-  }
+  // In local mode there is never a signed-in user and nothing to wait for.
+  const isLocal = mode === 'local'
+  const currentUser = isLocal ? null : user
+  const isLoading = isLocal ? false : loading
 
   const signInWithGoogle = async () => {
     if (mode !== 'vercel') return
@@ -143,7 +140,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch (error: unknown) {
       const authError = error as AuthError
       console.error('Google sign-in failed:', authError)
-      handleAuthError(authError)
+      flashError(setError, authErrorMessage(authError))
     }
   }
 
@@ -159,13 +156,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch (error: unknown) {
       const authError = error as AuthError
       console.error('Sign out failed:', authError)
-      setError('Failed to sign out. Please try again.')
-      setTimeout(() => setError(null), 5000)
+      flashError(setError, 'Failed to sign out. Please try again.')
     }
   }
 
   return (
-    <AuthContext.Provider value={{ user, loading, error, signInWithGoogle, signOut }}>
+    <AuthContext.Provider value={{ user: currentUser, loading: isLoading, error, signInWithGoogle, signOut }}>
       {children}
     </AuthContext.Provider>
   )
