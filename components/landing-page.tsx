@@ -68,7 +68,6 @@ function AnimatedCounter({ target, suffix = '' }: { target: number; suffix?: str
 
 export function LandingPage() {
     const { signInWithGoogle } = useAuth()
-    const [mounted, setMounted] = useState(false)
     const [scrollProgress, setScrollProgress] = useState(0)
     const [currentSection, setCurrentSection] = useState(0)
     
@@ -86,10 +85,6 @@ export function LandingPage() {
         mountains: [],
         animationId: null
     })
-
-    useEffect(() => {
-        setMounted(true)
-    }, [])
 
     // Three.js Setup
     useEffect(() => {
@@ -492,7 +487,8 @@ export function LandingPage() {
             <div className="relative z-10">
                 {/* Hero Section - HORIZON Phase */}
                 <section className="min-h-screen flex flex-col items-center justify-center px-6 text-center relative py-20">
-                    <div className={`transition-all duration-1000 delay-300 ${mounted ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-8'}`}>
+                    {/* Fades and slides in once, on mount, as a CSS animation (no mounted state needed) */}
+                    <div className="animate-in fade-in slide-in-from-bottom-8 duration-1000 delay-300 ease-in-out fill-mode-both">
                         <div className="mb-8">
                             <span className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-primary/20 bg-primary/5 text-xs font-bold uppercase tracking-widest text-primary">
                                 <Sparkles className="h-3.5 w-3.5" />

@@ -33,12 +33,17 @@ export function ProblemPanel({ leetcodeSlug, difficulty }: ProblemPanelProps) {
   const [error, setError] = useState('')
   const [showHints, setShowHints] = useState(false)
 
-  useEffect(() => {
+  // A new problem starts over: reset while rendering, so the old problem never shows with its slug.
+  const [shownSlug, setShownSlug] = useState(leetcodeSlug)
+  if (shownSlug !== leetcodeSlug) {
+    setShownSlug(leetcodeSlug)
     setLoading(true)
     setError('')
     setData(null)
     setShowHints(false)
+  }
 
+  useEffect(() => {
     fetch(`/api/problem/${leetcodeSlug}`)
       .then(r => {
         // LeetCode doesn't know this slug: say so, rather than reporting a failure.

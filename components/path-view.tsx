@@ -58,9 +58,15 @@ export function PathView({ mode, onBack }: PathViewProps) {
     return url.replace(/\/$/, '').split('/problems/')[1]?.split('/')[0] || ''
   }
 
-  useEffect(() => {
+  // A new path starts over: reset while rendering, so the old path's question never shows with it.
+  const [shownMode, setShownMode] = useState(mode)
+  if (shownMode !== mode) {
+    setShownMode(mode)
     setLoading(true)
     setSelectedQuestion(null)
+  }
+
+  useEffect(() => {
     fetch(FILE_MAP[mode])
       .then(r => r.json())
       .then(data => setQuestions(data.questions ?? []))

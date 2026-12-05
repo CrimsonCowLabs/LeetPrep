@@ -98,8 +98,16 @@ export function CodeEditor({ questionTitle, problemSlug }: CodeEditorProps) {
     }
   }, [mode, questionId])
 
-  // Restore saved language+code on question change
-  useEffect(() => {
+  // Restore saved language+code when the question, the saved code or the problem changes.
+  // Done while rendering (React's "adjust state when a prop changes" pattern) rather than in
+  // an effect, so the editor never renders the new question with the old question's code.
+  const [restoredFrom, setRestoredFrom] = useState({ questionId, getSavedCode, problemSlug })
+  if (
+    restoredFrom.questionId !== questionId ||
+    restoredFrom.getSavedCode !== getSavedCode ||
+    restoredFrom.problemSlug !== problemSlug
+  ) {
+    setRestoredFrom({ questionId, getSavedCode, problemSlug })
     const s = getSavedCode(questionId)
     if (s) {
       const lang = LANGUAGES.find(l => l.id === s.language) || LANGUAGES[0]
@@ -111,7 +119,7 @@ export function CodeEditor({ questionTitle, problemSlug }: CodeEditorProps) {
     }
     setOutput('')
     setStatus('idle')
-  }, [questionId, getSavedCode, problemSlug])
+  }
 
   // Cancel a run still in progress when the question changes or the editor closes.
   const runController = useRef<AbortController | null>(null)
