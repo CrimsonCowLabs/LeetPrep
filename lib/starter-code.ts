@@ -61,11 +61,7 @@ function slugToCamel(slug: string): string {
     .join('')
 }
 
-function slugToPascal(slug: string): string {
-  return slug.split('-').map(w => w[0].toUpperCase() + w.slice(1)).join('')
-}
-
-function paramNames(slug: string): string {
+function paramNames(slug: string): string | undefined {
   const map: Record<string, string> = {
     'two-integer-sum': 'nums: List[int], target: int',
     'duplicate-integer': 'nums: List[int]',
@@ -113,7 +109,68 @@ function paramNames(slug: string): string {
     'construct-binary-tree-from-preorder-and-inorder-traversal': 'preorder: List[int], inorder: List[int]',
     'serialize-and-deserialize-binary-tree': 'root: Optional[TreeNode]',
   }
-  return map[slug] || `*args`
+  // `minimum-stack` lists no parameters: it is a class-design problem, so it gets the generic fallback too.
+  return map[slug] || undefined
+}
+
+/** A function name that is a valid identifier in every language: slugs like `4sum` start with a digit. */
+function identifier(name: string): string {
+  return /^[0-9]/.test(name) ? `_${name}` : name
+}
+
+/**
+ * Starter code for a slug we know nothing about beyond its name: a parameterless function
+ * named after the slug, valid in every language. Guessing parameters or return types
+ * would only produce code that doesn't match the problem.
+ * `extras` are ListNode/TreeNode definitions to put above it (each starts with a blank line).
+ */
+function fallback(slug: string, extras: { python: string; typescript: string; java: string; cpp: string }): StarterTemplates {
+  const fn = identifier(slugToCamel(slug))
+  const snake = identifier(slug.replace(/-/g, '_'))
+  return {
+    python: `from typing import List, Optional${extras.python}
+
+class Solution:
+    def ${fn}(self):
+        pass`,
+    javascript: `/**
+ * @return {*}
+ */
+var ${fn} = function() {
+
+};`,
+    typescript: `${extras.typescript.trimStart()}${extras.typescript ? '\n\n' : ''}function ${fn}(): any {
+
+}`,
+    java: `import java.util.*;${extras.java}
+
+class Solution {
+    public Object ${fn}() {
+        return null;
+    }
+}`,
+    cpp: `#include <vector>
+#include <string>
+using namespace std;${extras.cpp}
+
+class Solution {
+public:
+    void ${fn}() {
+
+    }
+};`,
+    go: `package main
+
+func ${fn}() interface{} {
+    return nil
+}`,
+    rust: `fn ${snake}() -> Option<i32> {
+    None
+}`,
+    ruby: `def ${snake}()
+
+end`,
+  }
 }
 
 const STARTER_CODE: Record<string, Partial<StarterTemplates>> = {}
@@ -124,7 +181,6 @@ function generate(slug: string, topic?: string): StarterTemplates {
   }
 
   const fn = slugToCamel(slug)
-  const cls = slugToPascal(slug)
   const pyParams = paramNames(slug)
 
   const needsLinkedList = slug.includes('linked-list') || slug.includes('list')
@@ -158,6 +214,10 @@ function generate(slug: string, topic?: string): StarterTemplates {
     if (!javaExtra) javaExtra = j
     const c = `\n\nstruct TreeNode {\n    int val;\n    TreeNode *left;\n    TreeNode *right;\n    TreeNode() : val(0), left(nullptr), right(nullptr) {}\n    TreeNode(int x) : val(x), left(nullptr), right(nullptr) {}\n    TreeNode(int x, TreeNode *left, TreeNode *right) : val(x), left(left), right(right) {}\n};`
     if (!cppExtra) cppExtra = c
+  }
+
+  if (pyParams === undefined) {
+    return fallback(slug, { python: pyExtra, typescript: tsExtra, java: javaExtra, cpp: cppExtra })
   }
 
   const retType = slug.includes('binary-search') ? 'int'
