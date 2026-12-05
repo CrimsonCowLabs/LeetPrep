@@ -22,7 +22,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
-import { TableVirtuoso } from 'react-virtuoso'
+import { TableVirtuoso, type TableComponents } from 'react-virtuoso'
 
 interface QuestionListProps {
   questions: Question[]
@@ -162,6 +162,59 @@ const QuestionRow = memo(({
 })
 QuestionRow.displayName = 'QuestionRow'
 
+/** What the table's rows need from the list, passed in through Virtuoso's `context` prop. */
+interface RowContext {
+  isCompleted: (questionId: string) => boolean
+  celebratingId: string | null
+}
+
+// Defined once, outside the render, so these component types keep their identity:
+// new types on every render would make React remount the table body and all its rows.
+// Virtuoso hands each of them its `context` (and rows their `item`); neither belongs on the
+// DOM, so each passes on only the props it needs.
+const virtuosoComponents: TableComponents<Question, RowContext> = {
+  Table: function VirtuosoTable({ style, children }) {
+    return (
+      <table
+        style={style}
+        className="w-full caption-bottom text-sm border-collapse"
+      >
+        {children}
+      </table>
+    )
+  },
+  TableHead: React.forwardRef(function VirtuosoTableHead({ style, children }, ref) {
+    return <TableHeader style={style} ref={ref}>{children}</TableHeader>
+  }),
+  TableRow: function VirtuosoTableRow({ item: q, context, ...props }) {
+    if (!q) return <TableRow {...props} />
+
+    const isDone = context.isCompleted(q.id)
+    const isCelebrating = context.celebratingId === q.id
+
+    return (
+      <TableRow
+        {...props}
+        className={cn(
+          "group transition-none border-b-white/5",
+          isDone ? "bg-muted/5 opacity-40" : "hover:bg-primary/[0.03]",
+          isCelebrating && "bg-primary/10 animate-pulse"
+        )}
+      />
+    )
+  },
+  TableBody: React.forwardRef(function VirtuosoTableBody(
+    { style, className, children, 'data-testid': testId },
+    ref
+  ) {
+    return (
+      <TableBody style={style} className={className} data-testid={testId} ref={ref}>
+        {children}
+      </TableBody>
+    )
+  }),
+}
+
 export function QuestionList({ questions, companyId, timeframe, loading, maxFrequency: providedMaxFrequency }: QuestionListProps) {
   const { isCompleted, toggleCompletion, isLoaded } = useCompletion()
   const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' }>({
@@ -212,6 +265,11 @@ export function QuestionList({ questions, companyId, timeframe, loading, maxFreq
       direction: prev.key === key && prev.direction === 'asc' ? 'desc' : 'asc'
     }))
   }, [])
+
+  const rowContext = useMemo<RowContext>(
+    () => ({ isCompleted, celebratingId }),
+    [isCompleted, celebratingId]
+  )
 
   if (loading || !isLoaded) {
     return (
@@ -264,39 +322,9 @@ export function QuestionList({ questions, companyId, timeframe, loading, maxFreq
         <TableVirtuoso
           useWindowScroll
           data={sortedQuestions}
-                increaseViewportBy={300}
-                components={{
-                  Table: (props) => (
-                    <table 
-                      {...props} 
-                      className="w-full caption-bottom text-sm border-collapse" 
-                    />
-                  ),
-                  TableHead: TableHeader,
-                  TableRow: (props) => {
-      
-            const idx = props['data-index']
-            const q = sortedQuestions[idx]
-            if (!q) return <TableRow {...props} />
-            
-            const isDone = isCompleted(q.id)
-            const isCelebrating = celebratingId === q.id
-            
-            return (
-              <TableRow
-                {...props}
-                className={cn(
-                  "group transition-none border-b-white/5",
-                  isDone ? "bg-muted/5 opacity-40" : "hover:bg-primary/[0.03]",
-                  isCelebrating && "bg-primary/10 animate-pulse"
-                )}
-              />
-            )
-          },
-            TableBody: React.forwardRef(function VirtuosoTableBody(props, ref) {
-              return <TableBody {...props} ref={ref} />
-            }),
-          }}
+          increaseViewportBy={300}
+          components={virtuosoComponents}
+          context={rowContext}
           fixedHeaderContent={() => (
             <TableRow className="hover:bg-transparent border-b-white/5 bg-muted/30 backdrop-blur-md">
               <TableHead className="w-[50px] md:w-[60px] text-center font-black text-[10px] uppercase tracking-wider">Status</TableHead>
