@@ -14,49 +14,6 @@ interface StarterTemplates {
   ruby: string
 }
 
-const DEFAULT: StarterTemplates = {
-  python: `from typing import List, Optional
-
-class Solution:
-    def solve(self) -> None:
-        pass`,
-  javascript: `/**
- * @return {*}
- */
-var solution = function() {
-    
-};`,
-  typescript: `function solution(): any {
-    
-}`,
-  java: `class Solution {
-    public Object solve() {
-        return null;
-    }
-}`,
-  cpp: `#include <vector>
-#include <string>
-using namespace std;
-
-class Solution {
-public:
-    void solve() {
-        
-    }
-};`,
-  go: `package main
-
-func solution() interface{} {
-    return nil
-}`,
-  rust: `fn solution() -> Option<i32> {
-    None
-}`,
-  ruby: `def solution()
-  
-end`,
-}
-
 function slugToCamel(slug: string): string {
   return slug
     .split('-')
@@ -465,13 +422,7 @@ end`,
   }
 }
 
-const STARTER_CODE: Record<string, Partial<StarterTemplates>> = {}
-
 function generate(slug: string): StarterTemplates {
-  if (STARTER_CODE[slug]) {
-    return { ...DEFAULT, ...STARTER_CODE[slug] }
-  }
-
   // `hasOwn`: `isStarterCode` asks about names like `constructor`, which every object has.
   if (Object.hasOwn(SIGNATURES, slug)) return listed(slug, SIGNATURES[slug])
 
@@ -483,7 +434,7 @@ function generate(slug: string): StarterTemplates {
   return fallback(slug, { python: extra('python'), typescript: extra('typescript'), java: extra('java'), cpp: extra('cpp') })
 }
 
-export function getStarterCode(slug: string, language: LangCode, topic?: string): string {
+export function getStarterCode(slug: string, language: LangCode): string {
   return generate(slug)[language]
 }
 
