@@ -24,11 +24,10 @@ query questionData($titleSlug: String!) {
 `
 
 /**
- * Local mode's SQLite problem cache, or `null` in vercel mode or if it can't be opened.
- * Storage is imported only in local mode, so vercel mode never loads the SQLite module.
+ * Local mode's SQLite problem cache, or `null` if it can't be opened. Call it only in
+ * local mode: storage is imported lazily so vercel mode never loads the SQLite module.
  */
 async function openProblemCache(): Promise<ProblemCache | null> {
-  if (getLeetPrepMode() !== 'local') return null
   try {
     const { getProblemCache } = await import('@/lib/storage')
     return getProblemCache()
@@ -54,6 +53,10 @@ type ProblemAnswer = { status: 200 | 404 | 502; body: unknown; cacheable: boolea
 
 const NOT_FOUND: ProblemAnswer = { status: 404, body: { error: 'Problem not found' }, cacheable: false }
 const UPSTREAM_FAILURE: ProblemAnswer = { status: 502, body: { error: 'Failed to fetch problem' }, cacheable: false }
+
+function respond(answer: ProblemAnswer) {
+  return NextResponse.json(answer.body, { status: answer.status })
+}
 
 /** Asks LeetCode for a problem, bypassing Next's fetch cache. Throws if LeetCode can't be reached. */
 async function fetchProblem(slug: string): Promise<ProblemAnswer> {
@@ -113,13 +116,14 @@ export async function GET(
     return NextResponse.json({ error: 'Invalid slug' }, { status: 400 })
   }
 
+  const local = getLeetPrepMode() === 'local'
   try {
-    if (getLeetPrepMode() !== 'local') {
+    if (!local) {
       const answer = await fetchCachedProblem(slug).catch(error => {
         if (error instanceof UncacheableAnswer) return error.answer
         throw error
       })
-      return NextResponse.json(answer.body, { status: answer.status })
+      return respond(answer)
     }
 
     // Local mode: a problem fetched once is served from SQLite from then on (works offline).
@@ -133,8 +137,8 @@ export async function GET(
       // A failed write only costs the cache; still serve the problem just fetched.
       await cache.set(slug, answer.body).catch(error => console.error('Failed to cache problem', slug, error))
     }
-    return NextResponse.json(answer.body, { status: answer.status })
+    return respond(answer)
   } catch {
-    return NextResponse.json({ error: 'Failed to fetch problem' }, { status: 502 })
+    return respond(UPSTREAM_FAILURE)
   }
 }

@@ -258,6 +258,17 @@ describe('GET /api/problem/[slug] in local mode', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
+  it('caches only in SQLite, not in Next\'s data cache', async () => {
+    fetchMock.mockImplementation(async () => Response.json({ data: { question } }))
+
+    await get('two-sum')
+
+    const init = fetchMock.mock.calls[0][1]
+    expect(init.cache).toBe('no-store')
+    expect(init.next).toBeUndefined()
+    expect(dataCache.entries.size).toBe(0)
+  })
+
   it('does not cache a GraphQL error', async () => {
     fetchMock.mockResolvedValueOnce(Response.json({ errors: [{ message: 'That question does not exist' }] }))
     const res = await get('two-sum')
