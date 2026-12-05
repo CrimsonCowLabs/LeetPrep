@@ -9,6 +9,28 @@ import { GET } from './route'
 
 const fetchMock = vi.fn()
 
+/**
+ * Next's data cache, in memory. Like the real `unstable_cache` (Next 16), it stores only
+ * a result the function resolved with, never a thrown error, keyed by key parts and arguments.
+ */
+const dataCache = vi.hoisted(() => ({
+  entries: new Map<string, unknown>(),
+  revalidate: [] as unknown[],
+}))
+
+vi.mock('next/cache', () => ({
+  unstable_cache:
+    <A extends unknown[], R>(fn: (...args: A) => Promise<R>, keyParts: string[] = [], options: { revalidate?: unknown } = {}) =>
+    async (...args: A): Promise<R> => {
+      const key = JSON.stringify([keyParts, args])
+      if (dataCache.entries.has(key)) return dataCache.entries.get(key) as R
+      const result = await fn(...args)
+      dataCache.entries.set(key, result)
+      dataCache.revalidate.push(options.revalidate)
+      return result
+    },
+}))
+
 const question = { title: 'Two Sum', titleSlug: 'two-sum', content: '<p>x</p>' }
 
 let dir: string
@@ -21,6 +43,8 @@ function get(slug: string) {
 }
 
 beforeEach(() => {
+  dataCache.entries.clear()
+  dataCache.revalidate.length = 0
   fetchMock.mockReset()
   vi.stubGlobal('fetch', fetchMock)
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'leetprep-problem-'))
@@ -109,14 +133,84 @@ describe('GET /api/problem/[slug] in vercel mode', () => {
     vi.stubEnv('LEETPREP_MODE', 'vercel')
   })
 
-  it('queries LeetCode on every request and never opens a SQLite database', async () => {
+  it('fetches a found problem once, then serves it from the cache for 24 hours', async () => {
     fetchMock.mockImplementation(async () => Response.json({ data: { question } }))
 
     expect(await (await get('two-sum')).json()).toEqual(question)
-    expect(await (await get('two-sum')).json()).toEqual(question)
+    const second = await get('two-sum')
+    expect(second.status).toBe(200)
+    expect(await second.json()).toEqual(question)
 
-    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(dataCache.revalidate).toEqual([86400])
+  })
+
+  it('never opens a SQLite database', async () => {
+    fetchMock.mockImplementation(async () => Response.json({ data: { question } }))
+
+    await get('two-sum')
+
     expect(fs.existsSync(dbPath)).toBe(false)
+  })
+
+  it('asks LeetCode itself rather than through the fetch data cache', async () => {
+    fetchMock.mockImplementation(async () => Response.json({ data: { question } }))
+
+    await get('two-sum')
+
+    // A `next.revalidate` fetch would be cached by Next on any HTTP 200, errors included.
+    const init = fetchMock.mock.calls[0][1]
+    expect(init.cache).toBe('no-store')
+    expect(init.next).toBeUndefined()
+  })
+
+  it('caches each slug separately', async () => {
+    const other = { title: 'Valid Anagram', titleSlug: 'valid-anagram', content: '<p>y</p>' }
+    fetchMock
+      .mockResolvedValueOnce(Response.json({ data: { question } }))
+      .mockResolvedValueOnce(Response.json({ data: { question: other } }))
+
+    await get('two-sum')
+    expect(await (await get('valid-anagram')).json()).toEqual(other)
+    expect(await (await get('two-sum')).json()).toEqual(question)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    ['an unknown-slug GraphQL error', { errors: [{ message: 'That question does not exist' }] }, 404],
+    ['a rate-limit GraphQL error', { errors: [{ message: 'Too many requests' }], data: { question: null } }, 502],
+    ['an outage GraphQL error', { errors: [{ message: 'Internal server error' }] }, 502],
+    ['question: null', { data: { question: null } }, 404],
+  ])('does not cache %s (sent with HTTP 200)', async (_, body, status) => {
+    fetchMock.mockResolvedValueOnce(Response.json(body))
+    const first = await get('two-sum')
+    expect(first.status).toBe(status)
+
+    fetchMock.mockResolvedValueOnce(Response.json({ data: { question } }))
+    const second = await get('two-sum')
+    expect(second.status).toBe(200)
+    expect(await second.json()).toEqual(question)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not cache an upstream failure', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('fetch failed'))
+    expect((await get('two-sum')).status).toBe(502)
+
+    fetchMock.mockResolvedValueOnce(Response.json({ data: { question } }))
+    expect(await (await get('two-sum')).json()).toEqual(question)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('serves, but does not cache, a problem in a non-OK upstream response', async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ data: { question } }, { status: 500 }))
+    const first = await get('two-sum')
+    expect(first.status).toBe(200)
+    expect(await first.json()).toEqual(question)
+
+    fetchMock.mockResolvedValueOnce(Response.json({ data: { question } }))
+    await get('two-sum')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 })
 
