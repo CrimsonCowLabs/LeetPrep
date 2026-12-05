@@ -8,6 +8,8 @@ vi.mock('@/components/auth-provider', () => ({ useAuth: () => ({ user: auth.user
 
 import { ModeProvider } from '@/components/mode-provider'
 import { STUB_ID_TOKEN, stubCodeServer } from '@/test/stub-code-server'
+import { LANGUAGES } from '@/lib/languages'
+import { getStarterCode } from '@/lib/starter-code'
 import { useSavedCode } from './use-saved-code'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -267,6 +269,37 @@ describe('useSavedCode in vercel mode, signed in', () => {
     expect(puts().map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
       { questionId: 'lru-cache', language: 'go', code: '// template' },
     ])
+  })
+
+  it("never lets an unmarked template, saved before templates were marked, overwrite the account's code", async () => {
+    const pythonTemplate = LANGUAGES.find((l) => l.id === 'python')!.template
+    const starter = getStarterCode('two-integer-sum', 'java')
+    const editedStarter = getStarterCode('valid-sudoku', 'python').replace('pass', 'return True')
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        'Two Sum': { language: 'java', code: starter },
+        'Valid Sudoku': { language: 'python', code: editedStarter },
+        'LRU Cache': { language: 'python', code: pythonTemplate },
+        'Word Search': { language: 'python', code: pythonTemplate },
+      }),
+    )
+    const { server, puts } = stubCodeServer('vercel', {
+      'Two Sum': { language: 'python', code: 'account solution' },
+      'Valid Sudoku': { language: 'python', code: 'account sudoku' },
+      'LRU Cache': { language: 'go', code: 'account cache' },
+    })
+    await renderApp()
+
+    expect(ctx.syncStatus).toBe('synced')
+    expect(ctx.getSavedCode('Two Sum')).toEqual({ language: 'python', code: 'account solution' })
+    expect(ctx.getSavedCode('LRU Cache')).toEqual({ language: 'go', code: 'account cache' })
+    // Edited code still wins, and a template for a question the account has no code for stays.
+    expect(ctx.getSavedCode('Valid Sudoku')).toEqual({ language: 'python', code: editedStarter })
+    expect(ctx.getSavedCode('Word Search')).toEqual({ language: 'python', code: pythonTemplate })
+    expect(server['Two Sum']).toEqual({ language: 'python', code: 'account solution' })
+    expect(server['LRU Cache']).toEqual({ language: 'go', code: 'account cache' })
+    expect(puts().map(([, init]) => JSON.parse(String(init?.body)).questionId).sort()).toEqual(['Valid Sudoku', 'Word Search'])
   })
 
   it('still lets edited code overwrite the account on sign-in, even if it was a template earlier', async () => {

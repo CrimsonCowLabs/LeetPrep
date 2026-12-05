@@ -5,6 +5,8 @@ import { useAuth } from '@/components/auth-provider'
 import { apiAuthHeaders, type ApiUser } from '@/lib/api-auth'
 import { readBrowserData } from '@/lib/browser-import'
 import { useLeetPrepMode } from '@/components/mode-provider'
+import { LANGUAGES } from '@/lib/languages'
+import { isStarterCode } from '@/lib/starter-code'
 
 const STORAGE_KEY = 'saved-code-v1'
 
@@ -57,6 +59,19 @@ function readBrowserCode(): Record<string, SavedCodeEntry> {
 }
 
 /**
+ * Whether a browser entry is the editor's untouched starter template: marked as one, or,
+ * for code saved before the editor marked templates, exactly a language's default template
+ * or a problem's starter code (see `isStarterCode`).
+ */
+function isUntouchedTemplate(entry: SavedCodeEntry): boolean {
+  return (
+    entry.template === true ||
+    LANGUAGES.some((l) => l.id === entry.language && l.template === entry.code) ||
+    isStarterCode(entry.code, entry.language)
+  )
+}
+
+/**
  * Vercel mode, on sign-in: this browser's code wins over the account's (it holds the
  * latest edits), except an untouched template, which never replaces the account's code.
  * Returns the merged code and the browser entries the account still needs.
@@ -68,7 +83,7 @@ function mergeCodeOnSignIn(
   const merged = { ...accountCode }
   const toSend: [string, SavedCodeEntry][] = []
   for (const [questionId, entry] of Object.entries(browserCode)) {
-    if (entry.template && accountCode[questionId]) continue
+    if (accountCode[questionId] && isUntouchedTemplate(entry)) continue
     merged[questionId] = entry
     if (!sameEntry(accountCode[questionId], entry)) toSend.push([questionId, entry])
   }

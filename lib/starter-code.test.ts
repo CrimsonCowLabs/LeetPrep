@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { transpileTypeScript } from '@/lib/js-runner/transpile'
-import { getStarterCode } from './starter-code'
+import { getStarterCode, isStarterCode } from './starter-code'
 
 // Runs code the way the browser sandbox does: as a function body with an injected console.
 function run(js: string): unknown {
@@ -35,5 +37,57 @@ describe('getStarterCode for a slug with a listed signature', () => {
     expect(getStarterCode('valid-palindrome', 'javascript')).toBe(
       '/**\n * @param {s: string}\n * @return {boolean}\n */\nvar validPalindrome = function(s) {\n    \n};',
     )
+  })
+})
+
+const LANG_CODES = ['python', 'javascript', 'typescript', 'java', 'cpp', 'go', 'rust', 'ruby'] as const
+const SLUGS = ['two-integer-sum', 'two-sum', '4sum', 'search-a-2d-matrix', 'reverse-linked-list', 'invert-binary-tree', 'minimum-stack', 'word-search-ii']
+
+describe('isStarterCode', () => {
+  it.each(LANG_CODES.flatMap((language) => SLUGS.map((slug) => [slug, language] as const)))(
+    'recognises the starter code for %s in %s',
+    (slug, language) => {
+      expect(isStarterCode(getStarterCode(slug, language), language)).toBe(true)
+    },
+  )
+
+  // What the editor saved before #21, when slugs without a listed signature got `*args` parameters.
+  it.each([
+    ['python', 'from typing import List\n\nclass Solution:\n    def twoSum(self, *args):\n        pass'],
+    ['javascript', '/**\n * @param {*args}\n * @return {number}\n */\nvar lruCache = function(*args) {\n    \n};'],
+    ['go', 'package main\n\nfunc 4sum() interface{} {\n    return nil\n}'],
+  ])('recognises the earlier %s starter code for a slug without a listed signature', (language, code) => {
+    expect(isStarterCode(code, language)).toBe(true)
+  })
+
+  it('recognises the starter code for every problem in the Blind 75/150/300 lists, in every language', () => {
+    const slugs = new Set<string>()
+    for (const list of ['blind75', 'blind150', 'blind300']) {
+      const { questions } = JSON.parse(readFileSync(join(process.cwd(), 'public/Path', `${list}_scraped.json`), 'utf8'))
+      for (const { problem_slug } of questions) if (problem_slug) slugs.add(problem_slug)
+    }
+    expect(slugs.size).toBeGreaterThan(200)
+    const missed = [...slugs].flatMap((slug) =>
+      LANG_CODES.filter((language) => !isStarterCode(getStarterCode(slug, language), language)).map((language) => `${slug} ${language}`),
+    )
+    expect(missed).toEqual([])
+  })
+
+  it('does not take starter code in one language for another', () => {
+    expect(isStarterCode(getStarterCode('two-sum', 'typescript'), 'javascript')).toBe(false)
+  })
+
+  it.each([
+    ['an edited body', (code: string) => code.replace('pass', 'return [0, 1]')],
+    ['a trailing newline', (code: string) => `${code}\n`],
+    ['changed indentation', (code: string) => code.replace('    pass', '  pass')],
+  ])('does not recognise starter code with %s', (_, edit) => {
+    expect(isStarterCode(edit(getStarterCode('two-integer-sum', 'python')), 'python')).toBe(false)
+  })
+
+  it('does not recognise code that is not starter code', () => {
+    expect(isStarterCode('def solve(nums):\n    return sorted(nums)', 'python')).toBe(false)
+    expect(isStarterCode('', 'python')).toBe(false)
+    expect(isStarterCode(getStarterCode('two-sum', 'python'), 'kotlin')).toBe(false)
   })
 })
