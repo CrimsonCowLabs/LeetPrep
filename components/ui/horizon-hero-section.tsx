@@ -51,6 +51,17 @@ export const Component = () => {
     animationId: null
   });
 
+  // Records each mountain's starting depth (only touches refs, so it is declared before the
+  // effect that calls it).
+  const getLocation = () => {
+    const { current: refs } = threeRefs;
+    const locations: number[] = [];
+    refs.mountains.forEach( (mountain, i) => {
+      locations[i] = mountain.position.z
+    })
+    refs.locations = locations
+  }
+
   // Initialize Three.js
   useEffect(() => {
     const { current: refs } = threeRefs;
@@ -422,15 +433,6 @@ export const Component = () => {
       }
     };
   }, []);
-
-  const getLocation = () => {
-    const { current: refs } = threeRefs;
-    const locations: number[] = [];
-    refs.mountains.forEach( (mountain, i) => {
-      locations[i] = mountain.position.z
-    })
-    refs.locations = locations
-  }
 
   // GSAP Animations
   useEffect(() => {
