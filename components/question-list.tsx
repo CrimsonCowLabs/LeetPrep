@@ -293,7 +293,9 @@ export function QuestionList({ questions, companyId, timeframe, loading, maxFreq
               />
             )
           },
-            TableBody: React.forwardRef((props, ref) => <TableBody {...props} ref={ref} />),
+            TableBody: React.forwardRef(function VirtuosoTableBody(props, ref) {
+              return <TableBody {...props} ref={ref} />
+            }),
           }}
           fixedHeaderContent={() => (
             <TableRow className="hover:bg-transparent border-b-white/5 bg-muted/30 backdrop-blur-md">

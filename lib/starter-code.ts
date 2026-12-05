@@ -1,7 +1,7 @@
 import { legacyStarterCode } from './starter-code-legacy'
 
 const LANG_CODES = ['python', 'javascript', 'typescript', 'java', 'cpp', 'go', 'rust', 'ruby'] as const
-type LangCode = (typeof LANG_CODES)[number]
+export type LangCode = (typeof LANG_CODES)[number]
 
 interface StarterTemplates {
   python: string

@@ -6,7 +6,7 @@ import { Play, RotateCcw, Loader2, CheckCircle2, XCircle, Maximize2, Minimize2, 
 import { Button } from '@/components/ui/button'
 import { useSavedCode } from '@/hooks/use-saved-code'
 import { useLeetPrepMode } from '@/components/mode-provider'
-import { getStarterCode } from '@/lib/starter-code'
+import { getStarterCode, type LangCode } from '@/lib/starter-code'
 import { runJavaScript } from '@/lib/js-runner/runner'
 import { useAuth } from '@/components/auth-provider'
 import { apiAuthHeaders, type ApiUser } from '@/lib/api-auth'
@@ -58,7 +58,7 @@ export function CodeEditor({ questionTitle, problemSlug }: CodeEditorProps) {
 
   function getTemplate(langId: string): string {
     if (problemSlug) {
-      return getStarterCode(problemSlug, langId as any)
+      return getStarterCode(problemSlug, langId as LangCode)
     }
     return LANGUAGES.find(l => l.id === langId)?.template || LANGUAGES[0].template
   }

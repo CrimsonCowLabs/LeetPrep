@@ -27,7 +27,7 @@ export async function fetchQuestions(company?: string, search?: string): Promise
     if (!res.ok) throw new Error('Failed to fetch questions');
     const { questions } = await res.json();
 
-    return questions.map((question: any) => ({
+    return questions.map((question: Omit<Question, 'topics'>) => ({
         ...question,
         difficulty: question.difficulty.toLowerCase(),
         topics: getTopics(question.id)

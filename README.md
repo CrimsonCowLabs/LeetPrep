@@ -231,13 +231,11 @@ JavaScript and TypeScript run with no further setup; for the other languages, se
 
 ```bash
 npm test           # Vitest, all suites; needs no Firebase, Supabase or Piston
+npm run lint       # ESLint with the Next.js config (eslint.config.mjs)
 npx tsc --noEmit   # type-check
 npm run build      # production build
 npm start          # serve the production build
 ```
-
-`npm run lint` doesn't work yet: ESLint isn't installed (see
-[#16](https://github.com/CrimsonCowLabs/LeetPrep/issues/16)).
 
 ---
 
