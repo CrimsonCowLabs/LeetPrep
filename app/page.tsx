@@ -3,16 +3,9 @@
 import React, { useState, useEffect, useMemo } from 'react'
 import {
   Search,
-  Code2,
   Trophy,
   Filter,
   ListTodo,
-  CheckCircle2,
-  Zap,
-  LogIn,
-  LogOut,
-  Cloud,
-  CloudOff,
   Loader2,
   Command,
   Sparkles,
@@ -57,7 +50,6 @@ import {
 import {
   Collapsible,
   CollapsibleContent,
-  CollapsibleTrigger,
 } from "@/components/ui/collapsible"
 
 import {

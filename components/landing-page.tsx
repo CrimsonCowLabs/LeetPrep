@@ -2,11 +2,8 @@
 
 import React, { useEffect, useState, useRef } from 'react'
 import {
-    Code2,
     Building2,
-    TrendingUp,
     Cloud,
-    ChevronRight,
     Sparkles,
     Zap,
     BarChart3,
@@ -14,7 +11,7 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useAuth } from '@/components/auth-provider'
-import { Logo, LogoText } from '@/components/logo'
+import { LogoText } from '@/components/logo'
 import * as THREE from 'three'
 import { gsap } from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
@@ -447,8 +444,6 @@ export function LandingPage() {
             refs.targetCameraZ = currentPos.z + (nextPos.z - currentPos.z) * sectionProgress;
 
             refs.mountains.forEach((m, i) => {
-                const speed = 1 + i * 0.9;
-                const targetZ = m.userData.baseZ + scrollY * speed * 0.5;
                 if (progress > 0.7) m.position.z = 600000;
                 else if (refs.locations) m.position.z = refs.locations[i];
             });

@@ -8,8 +8,13 @@ import { CompletionProvider } from '@/hooks/use-completion'
 import { GridBackground } from '@/components/grid-background'
 import './globals.css'
 
-const _geist = Geist({ subsets: ["latin"] });
-const _geistMono = Geist_Mono({ subsets: ["latin"] });
+// Loading the fonts is the point: each call adds the `@font-face` rules for the
+// 'Geist' and 'Geist Mono' families that `--font-sans`/`--font-mono` in globals.css
+// name. The returned objects are not needed, but next/font requires a const.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+const geist = Geist({ subsets: ["latin"] });
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+const geistMono = Geist_Mono({ subsets: ["latin"] });
 
 const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://hopefuel.vercel.app'
 

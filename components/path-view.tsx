@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useState, useEffect, useMemo } from 'react'
-import { ExternalLink, Search, ArrowLeft, CheckCircle2, Code2, BookOpen } from 'lucide-react'
+import { ExternalLink, Search, ArrowLeft, Code2, BookOpen } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'

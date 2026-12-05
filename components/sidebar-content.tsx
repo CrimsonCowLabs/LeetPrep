@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useState } from 'react'
-import { Search, CheckCircle2, Cloud, CloudOff, Loader2, LogOut, Menu, RotateCcw, AlertTriangle, HardDrive } from 'lucide-react'
+import { Search, CheckCircle2, Cloud, CloudOff, Loader2, LogOut, RotateCcw, AlertTriangle, HardDrive } from 'lucide-react'
 import { Company } from '@/lib/data'
 import { LogoText } from '@/components/logo'
 import { Input } from '@/components/ui/input'

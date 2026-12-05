@@ -15,6 +15,8 @@ export default defineConfig([
       'react-hooks/purity': 'error',
       'react-hooks/refs': 'error',
       'react-hooks/globals': 'error',
+      // Unused imports, variables and parameters are dead code: delete them.
+      '@typescript-eslint/no-unused-vars': 'error',
     },
   },
   {

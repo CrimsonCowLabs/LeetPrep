@@ -2,7 +2,6 @@
 
 import React from 'react'
 import { Building2, Route, ArrowRight } from 'lucide-react'
-import { Button } from '@/components/ui/button'
 import { Logo, LogoText } from '@/components/logo'
 
 export type AppMode = 'company' | 'blind75' | 'blind150' | 'blind300'

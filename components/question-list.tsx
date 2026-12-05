@@ -3,7 +3,6 @@
 import React, { useState, useCallback, useMemo, memo } from 'react'
 import { Question } from '@/lib/data'
 import {
-  Table,
   TableBody,
   TableCell,
   TableHead,
@@ -13,7 +12,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { useCompletion } from '@/hooks/use-completion'
-import { ExternalLink, Trophy, Zap } from 'lucide-react'
+import { ExternalLink, Trophy } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Tooltip,
@@ -35,7 +34,6 @@ interface QuestionListProps {
 // Memoized Question Row to prevent unnecessary re-renders during scroll
 const QuestionRow = memo(({ 
   q, 
-  idx, 
   isDone, 
   isCelebrating, 
   isHighPriority, 
@@ -44,7 +42,6 @@ const QuestionRow = memo(({
   handleToggle 
 }: { 
   q: Question; 
-  idx: number; 
   isDone: boolean; 
   isCelebrating: boolean; 
   isHighPriority: boolean; 
@@ -359,7 +356,6 @@ export function QuestionList({ questions, companyId, timeframe, loading, maxFreq
             return (
               <QuestionRow 
                 q={q}
-                idx={idx}
                 isDone={isDone}
                 isCelebrating={isCelebrating}
                 isHighPriority={isHighPriority}
