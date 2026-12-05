@@ -6,15 +6,15 @@ export default defineConfig([
   ...nextVitals,
   ...nextTs,
   {
-    // React Compiler rules from eslint-plugin-react-hooks v7. Existing code
-    // predates them and fixing every hit means reworking effects and refs,
-    // which risks behaviour changes. Keep them visible as warnings for now.
+    // React Compiler rules from eslint-plugin-react-hooks v7. They flag real
+    // problems (extra renders, impure renders, refs read while rendering), so
+    // they are errors.
     rules: {
-      'react-hooks/set-state-in-effect': 'warn',
-      'react-hooks/immutability': 'warn',
-      'react-hooks/purity': 'warn',
-      'react-hooks/refs': 'warn',
-      'react-hooks/globals': 'warn',
+      'react-hooks/set-state-in-effect': 'error',
+      'react-hooks/immutability': 'error',
+      'react-hooks/purity': 'error',
+      'react-hooks/refs': 'error',
+      'react-hooks/globals': 'error',
     },
   },
   {
