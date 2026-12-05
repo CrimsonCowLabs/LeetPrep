@@ -15,7 +15,7 @@
     ·
     <a href="#self-hosting-with-docker">Self-hosting with Docker</a>
     ·
-    <a href="https://github.com/anshull-saxena/LeetPrep/releases">Changelog</a>
+    <a href="#changelog">Changelog</a>
   </p>
 
   [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
