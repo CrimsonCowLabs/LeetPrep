@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useEffect, useState, useRef } from 'react'
+import Image from 'next/image'
 import {
     Building2,
     Cloud,
@@ -611,9 +612,11 @@ export function LandingPage() {
                                 <div className="shrink-0">
                                     <div className="relative group">
                                         <div className="absolute inset-0 rounded-3xl bg-gradient-to-br from-primary/20 to-accent/20 blur-xl group-hover:blur-2xl transition-all duration-500" />
-                                        <img
+                                        <Image
                                             src="/image.png"
                                             alt="Anshul Saxena"
+                                            width={160}
+                                            height={160}
                                             className="relative h-32 w-32 md:h-40 md:w-40 rounded-3xl border-2 border-white/10 object-cover shadow-2xl transition-transform duration-300"
                                         />
                                     </div>

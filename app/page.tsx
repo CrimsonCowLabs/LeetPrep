@@ -16,6 +16,7 @@ import {
 
 import { Company, Question } from '@/lib/data'
 import { fetchCompanies, fetchQuestions } from '@/lib/api'
+import { chooseCompanyId } from '@/lib/default-company'
 import { QuestionList } from '@/components/question-list'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -103,10 +104,9 @@ export default function Home() {
       try {
         const data = await fetchCompanies()
         setCompanies(data)
-        if (data.length > 0 && !selectedCompanyId) {
-          const hasAmazon = data.find(c => c.id.toLowerCase() === 'amazon')
-          setSelectedCompanyId(hasAmazon ? hasAmazon.id : data[0].id)
-        }
+        // Runs once on mount; the functional update picks a default only if
+        // nothing has been selected by the time the list arrives.
+        setSelectedCompanyId(current => chooseCompanyId(current, data))
       } catch (error) {
         console.error('Failed to load companies', error)
       } finally {

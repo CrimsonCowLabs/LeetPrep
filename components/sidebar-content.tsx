@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useState } from 'react'
+import Image from 'next/image'
 import { Search, CheckCircle2, Cloud, CloudOff, Loader2, LogOut, RotateCcw, AlertTriangle, HardDrive } from 'lucide-react'
 import { Company } from '@/lib/data'
 import { LogoText } from '@/components/logo'
@@ -178,9 +179,11 @@ export function SidebarContent({
           <div className="flex items-center gap-3 px-2">
             <div className="relative">
               {user.photoURL ? (
-                <img
+                <Image
                   src={user.photoURL}
                   alt={user.displayName || 'User'}
+                  width={40}
+                  height={40}
                   className="h-10 w-10 rounded-full border-2 border-primary/30 shadow-lg shadow-primary/10"
                   referrerPolicy="no-referrer"
                 />
