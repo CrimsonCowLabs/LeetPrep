@@ -2,11 +2,12 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useAuth } from '@/components/auth-provider'
-import { apiAuthHeaders, type ApiUser } from '@/lib/api-auth'
+import { type ApiUser } from '@/lib/api-auth'
 import { readBrowserData } from '@/lib/browser-import'
 import { useLeetPrepMode } from '@/components/mode-provider'
 import { LANGUAGES } from '@/lib/languages'
 import { isStarterCode } from '@/lib/starter-code'
+import { apiFetch, readStoredJson, switchAccount, useSyncedStoreLoad, type SyncStatus } from '@/hooks/use-synced-store'
 
 const STORAGE_KEY = 'saved-code-v1'
 
@@ -20,25 +21,19 @@ interface SavedCodeEntry {
   template?: true
 }
 
-type SyncStatus = 'local' | 'syncing' | 'synced' | 'offline'
-
 // Local mode: the server (SQLite behind /api/code) is the source of truth, and `user` is null.
 // Vercel mode: only called for a signed-in `user`, whose ID token goes along.
-async function loadCodeFromServer(user: ApiUser | null): Promise<Record<string, SavedCodeEntry>> {
-  const res = await fetch('/api/code', { cache: 'no-store', headers: await apiAuthHeaders(user) })
-  if (!res.ok) throw new Error(`/api/code responded ${res.status}`)
-  const { savedCode } = await res.json()
+async function loadCodeFromServer(user: ApiUser | null = null): Promise<Record<string, SavedCodeEntry>> {
+  const { savedCode } = await (await apiFetch('/api/code', user)).json()
   return savedCode as Record<string, SavedCodeEntry>
 }
 
 async function saveCodeToServer(user: ApiUser | null, questionId: string, entry: SavedCodeEntry): Promise<void> {
-  const res = await fetch('/api/code', {
+  await apiFetch('/api/code', user, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...(await apiAuthHeaders(user)) },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ questionId, language: entry.language, code: entry.code }),
-    cache: 'no-store',
   })
-  if (!res.ok) throw new Error(`/api/code responded ${res.status}`)
 }
 
 const sameEntry = (a: SavedCodeEntry | undefined, b: SavedCodeEntry) =>
@@ -91,19 +86,10 @@ function mergeCodeOnSignIn(
 }
 
 /** Vercel mode: this browser's copy of the saved code, or null if there is none. */
-function readStoredCode(): Record<string, SavedCodeEntry> | null {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY)
-    return stored ? JSON.parse(stored) : null
-  } catch (e) {
-    console.error('Failed to load saved code', e)
-    return null
-  }
-}
+const readStoredCode = () => readStoredJson<Record<string, SavedCodeEntry>>(STORAGE_KEY, 'Failed to load saved code')
 
 export function useSavedCode() {
   const [savedCodeMap, setSavedCodeMap] = useState<Record<string, SavedCodeEntry>>({})
-  const [isLoaded, setIsLoaded] = useState(false)
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('local')
   const { user } = useAuth()
   const { mode } = useLeetPrepMode()
@@ -119,48 +105,24 @@ export function useSavedCode() {
   // Vercel mode: the account whose code this hook (and this browser) holds, if any.
   const accountUidRef = useRef<string | null>(null)
 
-  // When /api/config answers (only ever in the browser, after hydration) or the user changes,
-  // set up for them while rendering rather than from the effects below. Local mode starts
-  // loading from the server (the effect below), so it reports syncing. Vercel mode loads this
-  // browser's copy, and with nobody signed in keeps code in this browser only.
+  // Local mode: saves start once the server's code is known. If loading fails, saving could
+  // overwrite code we haven't seen, so saves stay off.
+  const onServerLoad = useCallback((savedCode: Record<string, SavedCodeEntry>) => {
+    sentRef.current = { ...savedCode }
+    serverLoadedRef.current = true
+  }, [])
+  const isLoaded = useSyncedStoreLoad({
+    mode, setData: setSavedCodeMap, setSyncStatus, readStored: readStoredCode, loadFromServer: loadCodeFromServer, onServerLoad,
+    loadErrorMessage: 'Failed to load saved code from server',
+  })
+
+  // Vercel mode, set while rendering rather than from the effect below: with nobody signed in,
+  // code stays in this browser only.
   const [seen, setSeen] = useState<{ mode: typeof mode; user: typeof user }>({ mode: null, user: null })
   if (seen.mode !== mode || seen.user !== user) {
     setSeen({ mode, user })
-    if (seen.mode !== mode && mode === 'local') setSyncStatus('syncing')
-    if (seen.mode !== mode && mode === 'vercel') {
-      const stored = readStoredCode()
-      if (stored) setSavedCodeMap(stored)
-      setIsLoaded(true)
-    }
     if (mode === 'vercel' && !user) setSyncStatus('local')
   }
-
-  // Local mode: load from the server
-  useEffect(() => {
-    if (mode !== 'local') return
-
-    let cancelled = false
-    loadCodeFromServer(null)
-      .then((savedCode) => {
-        if (cancelled) return
-        sentRef.current = { ...savedCode }
-        serverLoadedRef.current = true
-        setSavedCodeMap(savedCode)
-        setSyncStatus('synced')
-      })
-      .catch((e) => {
-        if (cancelled) return
-        // Without knowing what the server holds, saving could overwrite it, so saves stay off.
-        console.error('Failed to load saved code from server', e)
-        setSyncStatus('offline')
-      })
-      .finally(() => {
-        if (!cancelled) setIsLoaded(true)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [mode])
 
   // Vercel mode: when a user signs in, merge this browser's saved code with their account's.
   useEffect(() => {
@@ -172,14 +134,7 @@ export function useSavedCode() {
     sentRef.current = {}
     failedRef.current.clear()
 
-    // Signed out (or switched account): the previous account's code leaves this browser,
-    // so it is neither shown signed out nor merged into the next account.
-    const previousUid = accountUidRef.current
-    accountUidRef.current = user?.uid ?? null
-    if (previousUid !== null && previousUid !== accountUidRef.current) {
-      localStorage.removeItem(STORAGE_KEY)
-      setSavedCodeMap({})
-    }
+    if (switchAccount(accountUidRef, user?.uid ?? null, STORAGE_KEY)) setSavedCodeMap({})
 
     if (!user) return // syncStatus is already 'local' (set while rendering, above)
 

@@ -2,13 +2,12 @@
 
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, createContext, useContext, ReactNode } from 'react'
 import { useAuth } from '@/components/auth-provider'
-import { apiAuthHeaders, type ApiUser } from '@/lib/api-auth'
+import { type ApiUser } from '@/lib/api-auth'
 import { readBrowserData } from '@/lib/browser-import'
 import { useLeetPrepMode } from '@/components/mode-provider'
+import { apiFetch, readStoredJson, switchAccount, useSyncedStoreLoad, type SyncStatus } from '@/hooks/use-synced-store'
 
 const STORAGE_KEY = 'completed-questions-v1'
-
-type SyncStatus = 'local' | 'syncing' | 'synced' | 'offline'
 
 interface CompletionContextType {
   toggleCompletion: (questionId: string) => void
@@ -31,12 +30,11 @@ const CompletionContext = createContext<CompletionContextType>({
  * `user` is null. Vercel mode: only for a signed-in `user`, whose ID token goes along.
  */
 async function progressRequest(user: ApiUser | null, init: RequestInit = {}): Promise<string[]> {
-  const headers = { ...(init.headers as Record<string, string> | undefined), ...(await apiAuthHeaders(user)) }
-  const res = await fetch('/api/progress', { cache: 'no-store', ...init, headers })
-  if (!res.ok) throw new Error(`/api/progress responded ${res.status}`)
-  const { completed } = await res.json()
+  const { completed } = await (await apiFetch('/api/progress', user, init)).json()
   return completed as string[]
 }
+
+const loadCompletedFromServer = () => progressRequest(null).then((questions) => new Set(questions))
 
 const putCompletion = (user: ApiUser | null, questionId: string, completed: boolean) =>
   progressRequest(user, {
@@ -81,66 +79,23 @@ const triggerConfetti = async () => {
 }
 
 /** Vercel mode: this browser's copy of the completed questions, or null if there is none. */
-function readStoredCompleted(): Set<string> | null {
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY)
-    return stored ? new Set(JSON.parse(stored)) : null
-  } catch (e) {
-    console.error('Failed to load completion status', e)
-    return null
-  }
-}
+const readStoredCompleted = () => readStoredJson(STORAGE_KEY, 'Failed to load completion status', (json) => new Set(json as string[]))
 
 export function CompletionProvider({ children }: { children: ReactNode }) {
   const [completed, setCompleted] = useState<Set<string>>(new Set())
-  const [isLoaded, setIsLoaded] = useState(false)
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('local')
   const { user } = useAuth()
   const { mode } = useLeetPrepMode()
+  const isLoaded = useSyncedStoreLoad({
+    mode, setData: setCompleted, setSyncStatus, readStored: readStoredCompleted, loadFromServer: loadCompletedFromServer,
+    loadErrorMessage: 'Failed to load progress from server',
+  })
   // Latest completed set, so quick successive toggles don't read a stale render's state.
   // Updates write it straight away; the layout effect catches up with loads after each commit.
   const completedRef = useRef(completed)
   useLayoutEffect(() => {
     completedRef.current = completed
   }, [completed])
-
-  // When /api/config answers (only ever in the browser, after hydration), set up for the mode
-  // while rendering rather than from an effect. Local mode starts loading from the server
-  // (the effect below), so it reports syncing. Vercel mode loads this browser's copy.
-  const [modeSeen, setModeSeen] = useState<typeof mode>(null)
-  if (modeSeen !== mode) {
-    setModeSeen(mode)
-    if (mode === 'local') setSyncStatus('syncing')
-    if (mode === 'vercel') {
-      const stored = readStoredCompleted()
-      if (stored) setCompleted(stored)
-      setIsLoaded(true)
-    }
-  }
-
-  // Local mode: load from the server
-  useEffect(() => {
-    if (mode !== 'local') return
-
-    let cancelled = false
-    progressRequest(null)
-      .then((questions) => {
-        if (cancelled) return
-        setCompleted(new Set(questions))
-        setSyncStatus('synced')
-      })
-      .catch((e) => {
-        if (cancelled) return
-        console.error('Failed to load progress from server', e)
-        setSyncStatus('offline')
-      })
-      .finally(() => {
-        if (!cancelled) setIsLoaded(true)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [mode])
 
   // Vercel mode: the sign-in sync and writes for the signed-in user go out one at a time so they land in order.
   const writeChainRef = useRef<Promise<void>>(Promise.resolve())
@@ -154,12 +109,7 @@ export function CompletionProvider({ children }: { children: ReactNode }) {
     // Wait for /api/config so this runs once; local mode has no login (progress lives on the server).
     if (mode === null || mode === 'local') return
 
-    // Signed out (or switched account): the previous account's progress leaves this browser,
-    // so it is neither shown signed out nor merged into the next account.
-    const previousUid = accountUidRef.current
-    accountUidRef.current = user?.uid ?? null
-    if (previousUid !== null && previousUid !== accountUidRef.current) {
-      localStorage.removeItem(STORAGE_KEY)
+    if (switchAccount(accountUidRef, user?.uid ?? null, STORAGE_KEY)) {
       completedRef.current = new Set()
       setCompleted(completedRef.current)
     }
