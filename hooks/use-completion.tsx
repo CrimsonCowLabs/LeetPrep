@@ -87,7 +87,11 @@ export function CompletionProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth()
   const { mode } = useLeetPrepMode()
   const isLoaded = useSyncedStoreLoad({
-    mode, setData: setCompleted, setSyncStatus, readStored: readStoredCompleted, loadFromServer: loadCompletedFromServer,
+    mode,
+    setData: setCompleted,
+    setSyncStatus,
+    readStored: readStoredCompleted,
+    loadFromServer: loadCompletedFromServer,
     loadErrorMessage: 'Failed to load progress from server',
   })
   // Latest completed set, so quick successive toggles don't read a stale render's state.
