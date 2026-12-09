@@ -112,7 +112,12 @@ export function useSavedCode() {
     serverLoadedRef.current = true
   }, [])
   const isLoaded = useSyncedStoreLoad({
-    mode, setData: setSavedCodeMap, setSyncStatus, readStored: readStoredCode, loadFromServer: loadCodeFromServer, onServerLoad,
+    mode,
+    setData: setSavedCodeMap,
+    setSyncStatus,
+    readStored: readStoredCode,
+    loadFromServer: loadCodeFromServer,
+    onServerLoad,
     loadErrorMessage: 'Failed to load saved code from server',
   })
 
